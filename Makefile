@@ -21,7 +21,7 @@
 # EXTRA="-DBOT_COUNT=3 -DBOT_LEVEL=2" sets the bots in a new game (level
 # 1 easy, 2 normal, 3 hard; 3 normal bots by default).
 
-SDK      = ../palm-os-sdk/sdk-5r3
+SDK      = ../../palm/palm-os-sdk/sdk-5r3
 PRC      = PalmBolo.prc
 
 ifdef DEBUG
