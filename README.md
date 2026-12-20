@@ -11,7 +11,7 @@ The game rules come from [WinBolo 2](https://github.com/john-winbolo/winbolo), r
 ## Quick start
 
 1. Download `PalmBolo-0.12.1.prc` from the [PDA downloads page](https://hunke.ws/pda/) or [GitHub Releases](https://github.com/roge-rm/PalmBolo/releases/latest).
-2. [Install](#install) it with HotSync, or beam it from another Palm.
+2. [Install it](#install) on your Palm.
 3. Open PalmBolo, choose **New game** and [play](#play). The [controls](#controls) are below.
 
 Let me know what works and what doesn't, or open an issue here.
@@ -40,7 +40,7 @@ On older Clié devices with Sony's high-resolution library it draws at 320×320 
 
 ## Install
 
-Download `PalmBolo-0.12.1.prc` from the releases page and install it with HotSync, or beam it from another Palm.
+Install the PRC with HotSync, or beam it from another Palm.
 
 Real Bolo and WinBolo `.map` files work too. Everard Island is built in.
 
