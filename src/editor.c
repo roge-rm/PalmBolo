@@ -21,6 +21,8 @@
 // rest of the game state is cleared. The saved game has a store of its own
 // and isn't touched. The view is the game's (tileview.c) in its edit mode.
 #include "palmbolo.h"
+#include "mapcatalog.h"
+#include "mapio.h"
 #include "resource.h"
 #include "game/game.h"
 #include "game/mapstore.h"
@@ -68,7 +70,7 @@ enum { BTN_PAN, BTN_TOOL, BTN_TERRAIN, BTN_ZOOM, BTN_SAVE, BTN_DONE, BTN_COUNT }
 #define kNavChangeShift 8
 
 typedef struct EditState {
-	UInt16 index;               // place in the map list, 0 the built-in map
+	UInt16 index;               // place in the map list
 	Char name[kMapNameLen];
 	UInt8 tool;
 	UInt8 last;                 // the tool the Paint button picks, not TOOL_PAN
@@ -600,7 +602,7 @@ static Boolean SEC_EDITOR Mine(LocalID id)
 // Names the built-in map and the app's own databases have.
 static Boolean SEC_EDITOR Reserved(const Char *name)
 {
-	return StrCaselessCompare(name, "Everard Island") == 0 ||
+	return MapBuiltinIndex(name) < BUILTIN_MAPS ||
 		StrNCaselessCompare(name, "PalmBolo", 8) == 0;
 }
 
@@ -755,7 +757,7 @@ static Boolean SEC_EDITOR Save(void)
 
 	if (!Check())
 		return false;
-	id = gEd->index ? DmFindDatabase(0, gEd->name) : 0;
+	id = gEd->index >= BUILTIN_MAPS ? DmFindDatabase(0, gEd->name) : 0;
 	if (gEd->fresh) {
 		StrCopy(suggest, gEd->name);
 	} else if (id && Mine(id)) {
@@ -784,7 +786,7 @@ static Boolean SEC_EDITOR Save(void)
 		}
 		gEd->dirty = false;
 		gEd->fresh = 0;
-		gEd->index = 1;
+		gEd->index = BUILTIN_MAPS;
 		StrCopy(gEd->name, name);
 		// The map list comes back with it chosen.
 		StrCopy(AppPrefsGet()->map, name);

@@ -6,6 +6,8 @@
 // seconds so its tank goes to a bot, and LOOPBACK_DESYNC_AT=N changes its
 // state at tick N so the checksums catch it.
 #include "palmbolo.h"
+#include "mapcatalog.h"
+#include "mapio.h"
 #include "looptest.h"
 #include "netgame.h"
 #include "net/lockstep.h"
@@ -76,7 +78,7 @@ Boolean LoopPeerOpen(UInt8 role)
 	gSeatedAt = 0;
 	if (role == LINK_ROLE_HOST) {
 		StrCopy(gPeerMap, p->map[0] ? p->map : "Everard Island");
-		gPeerIndex = StrCompare(gPeerMap, "Everard Island") == 0 ? 0 : 1;
+		gPeerIndex = MapBuiltinIndex(gPeerMap);
 		if (!MapFileSum(gPeerIndex, gPeerMap, &gPeerSum, &gPeerLen) ||
 		    !MapBytesOpen(&gPeerBytes, gPeerIndex, gPeerMap)) {
 			StrCopy(gPeerMap, "Everard Island");
@@ -168,7 +170,7 @@ static void SEC_NET PeerJoinSetUp(void)
 			return;
 		}
 		gPeerGotMap = true;
-		index = 1;
+		index = BUILTIN_MAPS;
 		LOG(("loopback: second copy kept the map as %s", gPeerMap));
 	}
 	if (PeerGame((UInt16)index, gPeerMap))

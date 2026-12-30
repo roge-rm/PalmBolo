@@ -7,6 +7,8 @@
 #include "../src/game/game.h"
 #include "../src/game/mapstore.h"
 #include "../src/game/mapedit.h"
+#include "mapcatalog.h"
+#include "builtin.h"
 
 static uint8_t gFile[70000], gOut[70000];
 static uint32_t gFileLen, gOutLen;
@@ -706,6 +708,45 @@ static void settle(void)
 	}
 }
 
+static void builtins(void)
+{
+	static const char *names[] = BUILTIN_NAMES;
+	static GameState g;
+	GameSetup st = {0};
+	GameInput none[GAME_MAX_TANKS] = {{0}}, keys[GAME_MAX_TANKS];
+	uint8_t x, y;
+	int i, j;
+
+	st.numPlayers = 1;
+	st.numBots = 7;
+	st.botLevel = BOT_NORMAL;
+	for (i = 0; i < BUILTIN_MAPS; i++) {
+		mapstore_open(TERRAIN_DEEP_SEA);
+		assert(parse(&g.map, builtinData[i], builtinSize[i]) == MAP_OK);
+		assert(map_check(&g.map, &x, &y) == MAPCHK_OK);
+		if (i) {
+			// The new islands have eight boats, each three squares off a beach.
+			assert(g.map.numStarts == 8);
+			for (j = 0; j < g.map.numStarts; j++) {
+				const MapStart *s = &g.map.starts[j];
+				assert(mapstore_get(s->x, s->y) == TERRAIN_DEEP_SEA);
+				x = s->x + (s->dir == 0 ? 3 : s->dir == 8 ? -3 : 0);
+				y = s->y + (s->dir == 4 ? -3 : s->dir == 12 ? 3 : 0);
+				assert(mapstore_get(x, y) == TERRAIN_GRASS);
+			}
+		}
+		game_init(&g, 1234, &st);
+		game_set_bot(&g, 0, BOT_NORMAL);
+		assert(g.numTanks == 8);
+		for (j = 0; j < 1500; j++) {
+			game_bot_inputs(&g, none, keys);
+			game_tick(&g, keys);
+		}
+		assert(g.tick == 1500);
+		printf("%s: %d bases, %d pillboxes, eight tanks\n", names[i], g.map.numBases, g.map.numPills);
+	}
+}
+
 int main(void)
 {
 	FILE *f = fopen("res/everard.map", "rb");
@@ -723,6 +764,7 @@ int main(void)
 	fill();
 	box_and_brush();
 	settle();
+	builtins();
 	printf("editor tests passed\n");
 	return 0;
 }

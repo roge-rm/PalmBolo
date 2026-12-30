@@ -92,7 +92,9 @@ $(BUILD)/palmbolo: $(OBJS) $(BUILD)/palmbolo-sections.o $(BUILD)/palmbolo-sectio
 	python3 tools/segcheck.py $(OBJS)
 	$(CC) $(LDFLAGS) $(OBJS) $(BUILD)/palmbolo-sections.o $(BUILD)/palmbolo-sections.ld -o $@
 
-$(BUILD)/palmbolo.ro: src/palmbolo.rcp src/resource.h res/everard.map $(ART)/art.rcp | $(BUILD)
+$(BUILD)/mapimport.o $(BUILD)/mapload.o $(BUILD)/front.o $(BUILD)/editor.o $(BUILD)/netgame.o $(BUILD)/looptest.o: $(ART)/mapcatalog.h
+
+$(BUILD)/palmbolo.ro: src/palmbolo.rcp src/resource.h $(ART)/maps.rcp $(ART)/art.rcp | $(BUILD)
 	pilrc -q -ro $(if $(DEBUG),-D DEBUG) -I src -I $(ART) src/palmbolo.rcp $@
 
 # The PRC is always written to build/PalmBolo.prc, so build one flavour at a time.
@@ -150,8 +152,8 @@ bt-test: build/bttest
 map-test: build/maptest
 	build/maptest
 
-build/maptest: host/maptest.c host/mapstub/PalmOS.h host/mapstub/VFSMgr.h src/mapimport.c src/mapio.c src/mapio.h src/game/mapthumb.c src/game/map.c src/game/mapwrite.c src/game/map.h host/mapstore_host.c | $(BUILD)
-	gcc -Wall -Wextra -Wno-multichar -O2 -fsanitize=address,undefined -DPALMBOLO_H -Ihost/mapstub -Isrc host/maptest.c src/mapimport.c src/mapio.c src/game/mapthumb.c src/game/map.c src/game/mapwrite.c host/mapstore_host.c -o $@
+build/maptest: $(ART)/mapcatalog.h host/maptest.c host/mapstub/PalmOS.h host/mapstub/VFSMgr.h src/mapimport.c src/mapio.c src/mapio.h src/game/mapthumb.c src/game/map.c src/game/mapwrite.c src/game/map.h host/mapstore_host.c | $(BUILD)
+	gcc -Wall -Wextra -Wno-multichar -O2 -fsanitize=address,undefined -DPALMBOLO_H -Ihost/mapstub -I$(ART) -Isrc host/maptest.c src/mapimport.c src/mapio.c src/game/mapthumb.c src/game/map.c src/game/mapwrite.c host/mapstore_host.c -o $@
 
 # Offline conversion and the production saved-game adapter.
 offline-test: build/offlinetest build/offlineuitest
@@ -189,16 +191,16 @@ bot-test: build/bottest
 editor-test: build/editortest
 	build/editortest
 
-build/editortest: host/editortest.c src/game/mapedit.c src/game/mapwrite.c $(HOSTSRC) src/game/*.h | $(BUILD)
-	gcc -Wall -Wextra -O2 -fsanitize=address,undefined host/editortest.c src/game/mapedit.c src/game/mapwrite.c $(HOSTSRC) -lm -o $@
+build/editortest: $(ART)/mapcatalog.h $(ART)/builtin.h host/editortest.c src/game/mapedit.c src/game/mapwrite.c $(HOSTSRC) src/game/*.h | $(BUILD)
+	gcc -Wall -Wextra -O2 -fsanitize=address,undefined -I$(ART) host/editortest.c src/game/mapedit.c src/game/mapwrite.c $(HOSTSRC) -lm -o $@
 .PHONY: editor-test
 
 .PHONY: hpc-arm hpc-sh3 winmobile-arm
-hpc-arm hpc-sh3 winmobile-arm: build/art/art.h build/art/ce_art.h build/art/everard.h
+hpc-arm hpc-sh3 winmobile-arm: build/art/art.h build/art/ce_art.h build/art/builtin.h build/art/mapcatalog.h
 	$(MAKE) -f tools/ce.mk TARGET=$@
 
 build/art/ce_art.h: tools/ce_art.py $(ARTSRC) | build/art/art.h
 	python3 tools/ce_art.py > $@.tmp && mv $@.tmp $@
 
-build/art/everard.h: res/everard.map | build/art/art.h
-	python3 -c 'print(",".join(map(str,open("$<","rb").read())))' > $@
+$(ART)/builtin.h $(ART)/mapcatalog.h $(ART)/maps.rcp &: tools/builtin_maps.py res/maps.txt src/resource.h $(wildcard res/*.map)
+	python3 tools/builtin_maps.py

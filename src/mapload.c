@@ -1,23 +1,21 @@
-// Finding maps and loading one into the game: the built-in Everard Island
-// resource, or a database of type Map made by tools/map2pdb.py.
+// Built-in maps are consecutive Mapd resources. Imported maps are databases.
 #include "palmbolo.h"
+#include "mapcatalog.h"
+#include "mapio.h"
 #include "resource.h"
 #include "game/game.h"
 #include "game/mapstore.h"
 #include "game/util.h"
 #include "game/mapthumb.h"
 
-#define kEverardName "Everard Island"
-
-UInt16 SEC_COLD MapListBuild(Char names[][kMapNameLen], UInt16 skip)
+UInt16 SEC_COLD MapDatabaseList(Char names[][kMapNameLen], UInt16 skip)
 {
 	UInt16 n = 0, card;
 	LocalID id;
 	DmSearchStateType state;
 	Boolean first = true;
 
-	StrCopy(names[n++], kEverardName);
-	while (n < kMaxMaps &&
+	while (n < kMapPageSize &&
 	    DmGetNextDatabaseByTypeCreator(first, &state, kMapType, kMapCreator,
 	        false, &card, &id) == errNone) {
 		first = false;
@@ -81,8 +79,8 @@ Boolean SEC_COLD MapPreview(UInt16 index, const Char *name, UInt8 *pixels)
 	static MapSource ms;
 	int err;
 
-	if (index == 0) {
-		MemHandle h = DmGetResource(kMapResType, EverardMapRes);
+	if (index < BUILTIN_MAPS) {
+		MemHandle h = DmGetResource(kMapResType, EverardMapRes + index);
 		MapMemory mm;
 
 		if (!h) return false;
@@ -123,8 +121,8 @@ Int16 SEC_COLD MapLoad(UInt16 index, const Char *name, GameState *game)
 
 	if (mapstore_open(TERRAIN_DEEP_SEA) != 0)
 		return -1;
-	if (index == 0) {
-		MemHandle h = DmGetResource(kMapResType, EverardMapRes);
+	if (index < BUILTIN_MAPS) {
+		MemHandle h = DmGetResource(kMapResType, EverardMapRes + index);
 		MapMemory mm;
 
 		if (!h)
@@ -208,22 +206,22 @@ static Boolean SEC_COLD DbSum(LocalID id, UInt32 wantLen, UInt32 *sum, UInt32 *l
 	return true;
 }
 
-static Boolean SEC_COLD EverardSum(UInt32 *sum, UInt32 *len)
+static Boolean SEC_COLD BuiltinSum(UInt16 index, UInt32 *sum, UInt32 *len)
 {
-	static UInt32 sSum, sLen;
+	static UInt32 sSum[BUILTIN_MAPS], sLen[BUILTIN_MAPS];
 	MemHandle h;
 
-	if (!sLen) {
-		h = DmGetResource(kMapResType, EverardMapRes);
+	if (!sLen[index]) {
+		h = DmGetResource(kMapResType, EverardMapRes + index);
 		if (!h)
 			return false;
-		sLen = MemHandleSize(h);
-		sSum = ~CrcBytes(0xFFFFFFFFUL, (const UInt8 *)MemHandleLock(h), sLen);
+		sLen[index] = MemHandleSize(h);
+		sSum[index] = ~CrcBytes(0xFFFFFFFFUL, (const UInt8 *)MemHandleLock(h), sLen[index]);
 		MemHandleUnlock(h);
 		DmReleaseResource(h);
 	}
-	*sum = sSum;
-	*len = sLen;
+	*sum = sSum[index];
+	*len = sLen[index];
 	return true;
 }
 
@@ -231,8 +229,8 @@ Boolean SEC_COLD MapFileSum(UInt16 index, const Char *name, UInt32 *sum, UInt32 
 {
 	LocalID id;
 
-	if (index == 0)
-		return EverardSum(sum, len);
+	if (index < BUILTIN_MAPS)
+		return BuiltinSum(index, sum, len);
 	id = DmFindDatabase(0, (Char *)name);
 	return id && DbSum(id, 0, sum, len);
 }
@@ -240,14 +238,16 @@ Boolean SEC_COLD MapFileSum(UInt16 index, const Char *name, UInt32 *sum, UInt32 
 Int16 SEC_COLD MapFind(UInt32 sum, UInt32 len, Char *name, Boolean dbs)
 {
 	UInt32 s, l;
-	UInt16 card;
+	UInt16 card, i;
 	LocalID id;
 	DmSearchStateType state;
 	Boolean first = true;
 
-	if (EverardSum(&s, &l) && s == sum && l == len) {
-		StrCopy(name, kEverardName);
-		return 0;
+	for (i = 0; i < (dbs ? BUILTIN_MAPS : 1); i++) {
+		if (BuiltinSum(i, &s, &l) && s == sum && l == len) {
+			StrCopy(name, MapBuiltinName(i));
+			return i;
+		}
 	}
 	while (dbs && DmGetNextDatabaseByTypeCreator(first, &state, kMapType, kMapCreator,
 	    false, &card, &id) == errNone) {
@@ -255,7 +255,7 @@ Int16 SEC_COLD MapFind(UInt32 sum, UInt32 len, Char *name, Boolean dbs)
 		if (card == 0 && DbSum(id, len, &s, &l) && s == sum &&
 		    DmDatabaseInfo(card, id, name, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
 		        NULL, NULL, NULL) == errNone)
-			return 1;
+			return BUILTIN_MAPS;
 	}
 	return -1;
 }
@@ -263,8 +263,8 @@ Int16 SEC_COLD MapFind(UInt32 sum, UInt32 len, Char *name, Boolean dbs)
 Boolean SEC_COLD MapBytesOpen(MapBytes *m, UInt16 index, const Char *name)
 {
 	MemSet(m, sizeof(*m), 0);
-	if (index == 0) {
-		m->res = DmGetResource(kMapResType, EverardMapRes);
+	if (index < BUILTIN_MAPS) {
+		m->res = DmGetResource(kMapResType, EverardMapRes + index);
 		return m->res != NULL;
 	}
 	{
@@ -396,9 +396,10 @@ Boolean SEC_COLD MapInKeep(MapIn *w, const Char *name, Char *saved)
 	StrNCopy(base, name[0] ? name : "Map", kMapNameLen - 1);
 	base[kMapNameLen - 1] = 0;
 	StrCopy(saved, base);
-	for (i = 2; DmFindDatabase(0, saved) && i < 100; i++) {
+	for (i = 2; DmFindDatabase(0, saved) || MapBuiltinIndex(saved) < BUILTIN_MAPS; i++) {
 		Char num[4];
 
+		if (i == 100) return false;
 		StrPrintF(num, " %u", i);
 		if (StrLen(base) + StrLen(num) > kMapNameLen - 1)
 			base[kMapNameLen - 1 - StrLen(num)] = 0;

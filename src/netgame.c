@@ -2,6 +2,7 @@
 // forms show it, getting a map the joiner lacks, and the turns of a game.
 // See netgame.h, and doc/lockstep.md for the protocol.
 #include "palmbolo.h"
+#include "mapcatalog.h"
 #include "netgame.h"
 #include "net/lockstep.h"
 #include "net/infrared.h"
@@ -230,7 +231,7 @@ static void SEC_NET JoinFail(const Char *why)
 static void SEC_NET JoinSetUp(void)
 {
 	GameSetup setup;
-	Int16 index = 1, err;
+	Int16 index = BUILTIN_MAPS, err;
 
 	gPhase = NET_STARTING;
 	if (gLs.fetch == LS_MAP_GETTING)
@@ -255,7 +256,7 @@ static void SEC_NET JoinSetUp(void)
 			return;
 		}
 		gGotMap = true;
-		index = 1;
+		index = BUILTIN_MAPS;
 		LOG(("net: map kept as %s", gMap));
 	}
 	err = MapLoad((UInt16)index, gMap, gG);

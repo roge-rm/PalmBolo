@@ -6,6 +6,7 @@
 #include "palmbolo.h"
 #include "sonyhr.h"
 #include "mapio.h"
+#include "mapcatalog.h"
 #include "resource.h"
 #include "frontlayout.h"
 #include "art.h"
@@ -511,7 +512,8 @@ static Boolean SEC_FRONT TitleHandler(EventType *e)
 
 // ---- new game ----
 
-static Char gNames[kMaxMaps][kMapNameLen];
+static Char gDbNames[kMapPageSize][kMapNameLen];
+static Char *gNames[BUILTIN_MAPS + kMapPageSize];
 static Char gPick[kMapNameLen];     // the map to choose when the list opens next
 
 void SEC_FRONT MapListPick(const Char *name)
@@ -519,7 +521,6 @@ void SEC_FRONT MapListPick(const Char *name)
 	StrNCopy(gPick, name, kMapNameLen - 1);
 	gPick[kMapNameLen - 1] = 0;
 }
-static Char *gNamePtrs[kMaxMaps];
 static UInt16 gNumMaps;
 static UInt16 gMapPage;
 static UInt16 gMapIndex;        // chosen in the list
@@ -605,7 +606,7 @@ static Boolean SEC_FRONT MapListHandler(EventType *e)
 	switch (e->eType) {
 	case menuEvent:
 		if (e->data.menu.itemID == MapPageItem) {
-			gMapPage = gNumMaps == kMaxMaps ? gMapPage + kMaxMaps - 1 : 0;
+			gMapPage = gNumMaps == BUILTIN_MAPS + kMapPageSize ? gMapPage + kMapPageSize : 0;
 			FrmUpdateForm(MapListForm, frmRedrawUpdateCode);
 			return true;
 		}
@@ -626,13 +627,17 @@ static Boolean SEC_FRONT MapListHandler(EventType *e)
 
 		FitForm(frm, false);
 		lst = (ListType *)Obj(frm, MapList);
-		gNumMaps = MapListBuild(gNames, gMapPage);
+		gNumMaps = BUILTIN_MAPS + MapDatabaseList(gDbNames, gMapPage);
+		if (gMapPage && gNumMaps == BUILTIN_MAPS) {
+			gMapPage = 0;
+			gNumMaps += MapDatabaseList(gDbNames, 0);
+		}
 		for (i = 0; i < gNumMaps; i++) {
-			gNamePtrs[i] = gNames[i];
+			gNames[i] = i < BUILTIN_MAPS ? (Char *)MapBuiltinName(i) : gDbNames[i - BUILTIN_MAPS];
 			if (StrCompare(gNames[i], selected) == 0)
 				sel = i;
 		}
-		LstSetListChoices(lst, gNamePtrs, gNumMaps);
+		LstSetListChoices(lst, gNames, gNumMaps);
 		TallLayout(frm, MapNext, MapBack, MapEdit, MapList, e->eType == frmOpenEvent);
 		LstSetSelection(lst, sel);
 		gThumb = MemPtrNew(MAP_THUMB_SIZE * MAP_THUMB_SIZE);

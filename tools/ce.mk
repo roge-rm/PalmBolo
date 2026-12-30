@@ -66,5 +66,5 @@ $(out)/PalmBolo.exe: $(objects) $(imports) $(out)/icon.res
 
 $(out)/ce/render.obj: build/art/art.h build/art/ce_art.h
 $(out)/tilepick.obj: build/art/art.h
-$(out)/ce/main.obj: build/art/everard.h
+$(out)/ce/main.obj: build/art/builtin.h build/art/mapcatalog.h
 $(out)/ce/mapstore.obj: host/mapstore_host.c

@@ -2,7 +2,7 @@
 #define RESOURCE_H
 
 // The version, for the VERSION resource, the About alert and the log.
-#define kAppVersion         "0.13.0"
+#define kAppVersion         "0.13.1"
 
 #define MapListForm         1000
 #define MapList             1001

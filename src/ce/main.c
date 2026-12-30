@@ -11,14 +11,14 @@
 #include "save.h"
 #include "audio.h"
 #include "render.h"
+#include "mapcatalog.h"
+#include "builtin.h"
 
-static const uint8_t everard[] = {
-#include "everard.h"
-};
+static const char *const builtinNames[BUILTIN_MAPS] = BUILTIN_NAMES;
 static uint8_t custom[65535];
 static WCHAR path[MAX_PATH];
 static int folder;
-static char mapName[28] = "Everard Island";
+static char mapName[28];
 static int mapIndex;
 static const uint8_t *preview;
 static GameState game;
@@ -114,12 +114,12 @@ static void SetPath(const WCHAR *name)
 }
 
 // Start with the same bytes that produced the preview.
+static const uint8_t *mapData;
 static DWORD mapLength;
 
 static void PreviewMap(void)
 {
 	static uint8_t pixels[MAP_THUMB_SIZE * MAP_THUMB_SIZE];
-	const uint8_t *data = everard;
 	MapMemory memory;
 	MapSource source;
 	DWORD read;
@@ -127,8 +127,11 @@ static void PreviewMap(void)
 	int ok;
 	preview = NULL;
 	notice = "";
-	mapLength = sizeof(everard);
-	if (mapIndex) {
+	if (mapIndex < BUILTIN_MAPS) {
+		strcpy(mapName, builtinNames[mapIndex]);
+		mapData = builtinData[mapIndex];
+		mapLength = builtinSize[mapIndex];
+	} else {
 		file = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 		if (file == INVALID_HANDLE_VALUE) { notice = "Cannot open map"; return; }
 		mapLength = GetFileSize(file, NULL);
@@ -136,14 +139,14 @@ static void PreviewMap(void)
 			ReadFile(file, custom, mapLength, &read, NULL) && read == mapLength;
 		CloseHandle(file);
 		if (!ok) { notice = "Cannot read map"; return; }
-		data = custom;
+		mapData = custom;
 	}
-	map_source_memory(&source, &memory, data, mapLength);
+	map_source_memory(&source, &memory, mapData, mapLength);
 	if (map_thumb(&source, pixels) != MAP_OK) { notice = "Invalid map"; return; }
 	memory.pos = 0;
 	if (map_thumb_detail(&source, pixels) != MAP_OK) { notice = "Invalid map"; return; }
 	// The last byte of the BMAPBOLO header counts tank starts.
-	if (!data[11]) { notice = "Map has no start"; return; }
+	if (!mapData[11]) { notice = "Map has no start"; return; }
 	preview = pixels;
 }
 
@@ -151,34 +154,37 @@ static void NextMap(int step)
 {
 	WIN32_FIND_DATA data;
 	HANDLE find;
-	int wanted = mapIndex + step, n = 0, i;
-	mapIndex = 0;
+	int wanted = mapIndex + step, n = BUILTIN_MAPS - 1, i;
+	if (wanted >= 0 && wanted < BUILTIN_MAPS) {
+		mapIndex = wanted;
+		PreviewMap();
+		return;
+	}
+	// Going backwards from the first map selects the last available file.
+	mapIndex = wanted < 0 ? BUILTIN_MAPS - 1 : 0;
 	SetPath(L"*.map");
-	find = wanted ? FindFirstFile(path, &data) : INVALID_HANDLE_VALUE;
+	find = FindFirstFile(path, &data);
 	if (find != INVALID_HANDLE_VALUE) {
 		do {
 			if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
 			for (i = 0; data.cFileName[i]; i++) {}
 			if (folder+i >= MAX_PATH) continue;
 			n++;
-			if (wanted > 0 && n != wanted) continue;
+			if (wanted >= 0 && n != wanted) continue;
 			SetPath(data.cFileName);
 			for (i = 0; i < (int)sizeof(mapName)-1 && data.cFileName[i]; i++)
 				mapName[i] = data.cFileName[i] < 128 ? (char)data.cFileName[i] : '?';
 			mapName[i] = 0;
 			mapIndex = n;
-			// Going back from Everard picks the last file.
-			if (wanted > 0) break;
+			if (wanted >= 0) break;
 		} while (FindNextFile(find, &data));
 		FindClose(find);
 	}
-	if (!mapIndex) strcpy(mapName, "Everard Island");
 	PreviewMap();
 }
 
 static void Begin(int command)
 {
-	const uint8_t *data = mapIndex ? custom : everard;
 	MapMemory memory;
 	MapSource source;
 	int i, j, n = 1 + setup.numBots, half = (n+1)/2;
@@ -190,7 +196,7 @@ static void Begin(int command)
 	overview = 0;
 	if (command == SOLO) {
 		mapstore_open(TERRAIN_DEEP_SEA);
-		map_source_memory(&source, &memory, data, mapLength);
+		map_source_memory(&source, &memory, mapData, mapLength);
 		if (map_parse(&game.map, &source) != MAP_OK || !game.map.numStarts) {
 			notice = "Invalid map"; return;
 		}
@@ -204,7 +210,7 @@ static void Begin(int command)
 		game_init(&game, GetTickCount(), &setup);
 		Show(PLAY);
 	} else {
-		online = command == HOST ? NetHost(&game, data, (uint16_t)mapLength, &setup, teams, mapName) : NetJoin(&game, ip);
+		online = command == HOST ? NetHost(&game, mapData, (uint16_t)mapLength, &setup, teams, mapName) : NetJoin(&game, ip);
 		if (!online) { notice = NetStatus(); Show(ERROR_PAGE); }
 		else Show(LOBBY);
 	}

@@ -145,15 +145,14 @@ void SEC_UI ScreenDisplayRect(RectangleType *r);
 // Palette index closest to a colour. Before OS 3.5: 0 white, 1 black.
 IndexedColorType SEC_UI ScreenIndex(UInt8 r, UInt8 g, UInt8 b);
 
-// Maps. Index 0 of the list is Everard Island, built into the app, then
-// the databases of type Map, creator Rmrf.
+// Maps. Each page lists the built-in maps, then one page of databases.
 #define kMapType        'Map '
 #define kMapCreator     'Rmrf'
 #define kMapResType     'Mapd'
 #define kMapNameLen     32
-#define kMaxMaps        24
-// Fills names with the map names and returns how many (at most kMaxMaps).
-UInt16 SEC_COLD MapListBuild(Char names[][kMapNameLen], UInt16 skip);
+#define kMapPageSize    23
+// Fills names with up to kMapPageSize database names after skipping skip entries.
+UInt16 SEC_COLD MapDatabaseList(Char names[][kMapNameLen], UInt16 skip);
 // Loads map number index of the list (name is its name) into the game.
 // Returns a map error code (MAP_OK is 0), or -1 when it can't be opened.
 Int16 SEC_COLD MapLoad(UInt16 index, const Char *name, struct GameState *game);
@@ -163,8 +162,8 @@ Boolean SEC_COLD MapPreview(UInt16 index, const Char *name, UInt8 *pixels);
 // Maps in network play are known by the CRC-32 of the file's bytes and
 // their length. MapFileSum gives those of map index (named name).
 Boolean SEC_COLD MapFileSum(UInt16 index, const Char *name, UInt32 *sum, UInt32 *len);
-// Finds the map with these bytes and fills name: returns 0 for Everard
-// Island, 1 for a Map database (only looked through if dbs), -1 if none.
+// Finds a built-in index or returns BUILTIN_MAPS for a matching database.
+// Returns -1 on a miss. Loopback tests (dbs false) know only Everard Island.
 Int16 SEC_COLD MapFind(UInt32 sum, UInt32 len, Char *name, Boolean dbs);
 // The host reads a map's bytes to send them (MapBytesGet suits LsMapGet).
 typedef struct MapBytes {

@@ -156,7 +156,7 @@ MENUID GameMenu
 BEGIN
 END
 
-DATA "Mapd" ID EverardMapRes "../res/everard.map"
+#include "maps.rcp"
 
 // The art's bitmap families, made from res/art by tools/art2palm.py.
 #include "art.rcp"

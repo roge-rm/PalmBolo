@@ -1,6 +1,28 @@
 // Feed CE window events to the real menu, controls and solo game clock.
 #include <assert.h>
 #include <stdio.h>
+#include <windows.h>
+#include <wchar.h>
+
+// The second map disappears between directory lookup and opening the file.
+static int files, fileIndex;
+static int findMap(WIN32_FIND_DATA *d)
+{
+	if (fileIndex>=files) return 0;
+	d->dwFileAttributes=0;
+	wcscpy(d->cFileName,fileIndex++ ? L"Missing.map" : L"Extra.map");
+	return 1;
+}
+#undef FindFirstFile
+#undef FindNextFile
+#undef CreateFile
+#undef GetFileSize
+#undef ReadFile
+#define FindFirstFile(p,d) (fileIndex=0,findMap(d) ? 1 : INVALID_HANDLE_VALUE)
+#define FindNextFile(f,d) findMap(d)
+#define CreateFile(p,...) (wcscmp(p,L"Extra.map") ? INVALID_HANDLE_VALUE : 1)
+#define GetFileSize(...) builtinSize[1]
+#define ReadFile(f,d,n,r,o) (memcpy(d,builtinData[1],n),*(r)=n,1)
 #include "../src/ce/main.c"
 
 void SaveFolder(const WCHAR *p, int len) {}
@@ -14,7 +36,14 @@ int SaveSolo(GameState *g) { return 1; }
 void ClearSolo(void) {}
 void AudioFrame(const GameState *g, int enabled) {}
 void AudioStop(void) {}
-int NetHost(GameState *g,const uint8_t *p,uint16_t len,const GameSetup *opts,int teams,const char *name) { return 1; }
+int NetHost(GameState *g,const uint8_t *p,uint16_t len,const GameSetup *opts,int teams,const char *name)
+{
+	if (mapIndex < BUILTIN_MAPS) {
+		assert(p==builtinData[mapIndex] && len==builtinSize[mapIndex]);
+		assert(!strcmp(name,builtinNames[mapIndex]));
+	} else assert(p==custom && len==builtinSize[1] && !memcmp(p,builtinData[1],len));
+	return 1;
+}
 int NetJoin(GameState *g,const char *addr) { return 1; }
 int NetStart(void) { return 1; }
 static int canStart = 1;
@@ -235,13 +264,31 @@ int main(void)
 	assert(!strcmp(ip,"1."));
 	press(BACK); press(OPTIONS); press(TEAMS); press(BACK); press(NEW_GAME);
 	assert(page==NEW_MATCH && preview && focus==SOLO);
-	mapIndex=1;
-	PreviewMap();
+	for (int i=0;i<BUILTIN_MAPS;i++) {
+		assert(mapIndex==i && preview && !strcmp(mapName,builtinNames[i]));
+		press(HOST); assert(page==LOBBY);
+		key(VK_ESCAPE); press(NEW_GAME);
+		press(SOLO); assert(page==PLAY && game.map.numStarts==builtinData[i][11]);
+		key(VK_ESCAPE); press(DISCARD); press(NEW_GAME);
+		press(MAP);
+	}
+	assert(!mapIndex && !strcmp(mapName,"Everard Island"));
+	NextMap(-1); assert(mapIndex==BUILTIN_MAPS-1 && preview);
+	files=2;
+	press(MAP); assert(mapIndex==BUILTIN_MAPS && preview && !strcmp(mapName,"Extra.map"));
+	press(HOST); assert(page==LOBBY);
+	key(VK_ESCAPE); press(NEW_GAME);
+	press(MAP); assert(mapIndex==BUILTIN_MAPS+1 && !strcmp(mapName,"Missing.map"));
 	assert(!preview && *notice);
 	press(SOLO);
 	assert(page==NEW_MATCH && !preview && *notice);
 	press(MAP);
 	assert(!mapIndex && preview && !*notice);
+	NextMap(-1); assert(mapIndex==BUILTIN_MAPS+1 && !preview);
+	NextMap(-1); assert(mapIndex==BUILTIN_MAPS && preview);
+	NextMap(-1); assert(mapIndex==BUILTIN_MAPS-1 && preview);
+	files=0;
+	press(MAP); assert(!mapIndex && preview);
 	press(BOTS); assert(setup.numBots==4);
 	event(WM_SIZE,0,xy(320,240));
 	key(VK_LEFT); assert(focus==BOTS && setup.numBots==3);

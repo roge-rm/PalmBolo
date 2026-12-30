@@ -3,6 +3,7 @@
 #include <VFSMgr.h>
 #include <assert.h>
 #include "../src/mapio.h"
+#include "mapcatalog.h"
 #include "../src/resource.h"
 struct Handle { UInt8 *p; UInt32 n; };
 struct Database { Char name[32]; UInt32 type, creator; struct Handle rec[300]; UInt16 n; Boolean live; } dbs[12];
@@ -65,7 +66,7 @@ UInt16 FrmDoDialog(FormType *f){int a;(void)f;assert(actionAt<20);a=actions[acti
 Int16 LstGetSelection(ListType *l){return l->sel;}
 void FrmDeleteForm(FormType *f){(void)f;}
 Boolean MapFileSum(UInt16 i,const Char *n,UInt32 *s,UInt32 *l){(void)i;(void)n;*s=0;*l=len;return 1;}
-Boolean MapBytesOpen(MapBytes *m,UInt16 i,const Char *n){memset(m,0,sizeof(*m));if(!i){builtin.n=len;m->res=&builtin;}else m->db=&dbs[DmFindDatabase(0,n)-1];return 1;}
+Boolean MapBytesOpen(MapBytes *m,UInt16 i,const Char *n){memset(m,0,sizeof(*m));if(i<BUILTIN_MAPS){builtin.n=len;m->res=&builtin;}else m->db=&dbs[DmFindDatabase(0,n)-1];return 1;}
 void MapBytesClose(MapBytes *m){(void)m;}
 Err VFSFileRead(FileRef f,UInt32 max,void *p,UInt32 *n){Err e;(void)f;if(cardGone)return 9;*n=readData(NULL,p,max,&e);if(e)return e;return *n?0:vfsErrFileEOF;}
 Err VFSFileOpen(UInt16 v,const Char *path,UInt16 m,FileRef *f){(void)m;strcpy(currentPath,path);activeVolume=v;if(cardGone)return 9;if(failMapOpen&&strstr(path,".map")){failMapOpen=0;return 9;}*f=strstr(path,".map")?2:1;return 0;}
@@ -213,6 +214,16 @@ static void writerTests(void) {
 }
 int main(void){Char name[32];ExgSocketType s;unsigned i;
  writerTests();
+ for(i=0;i<BUILTIN_MAPS;i++){
+  const Char *n=MapBuiltinName(i);
+  Char file[40],expected[36];
+  assert(n[0] && MapBuiltinIndex(n)==i);
+  snprintf(file,sizeof(file),"%s.map",n);
+  snprintf(expected,sizeof(expected),"%s 2",n);
+  reset();assert(!MapImport(readData,NULL,len,file,name));assert(!strcmp(name,expected));
+ }
+ assert(MapBuiltinIndex("everard island")==0);
+ assert(MapBuiltinIndex("Custom")==BUILTIN_MAPS);
  reset();assert(!MapImport(readData,NULL,len,"Everard Island.map",name));assert(!strcmp(name,"Everard Island 2"));assert(count()==1);
  pos=0;assert(!MapImport(readData,NULL,0,"Everard Island.map",name));assert(!strcmp(name,"Everard Island 3"));assert(count()==2);
  reset();assert(!DmCreateDatabase(0,"Save",0,'Save',0));strcpy(name,dbs[0].name);
@@ -225,7 +236,7 @@ int main(void){Char name[32];ExgSocketType s;unsigned i;
  reset();DmCreateDatabase(0,"PalmBolo import",'Rmrf','Mimp',0);DmCreateDatabase(0,"Other stage",'Xxxx','Mimp',0);DmCreateDatabase(0,"Keep",'Rmrf','Map ',0);
  assert(!MapImport(readData,NULL,len,"New.map",name));assert(!strcmp(name,"New"));assert(!DmFindDatabase(0,"PalmBolo import")&&DmFindDatabase(0,"Other stage")&&DmFindDatabase(0,"Keep")&&count()==2);
  reset();shortRead=1;len=70000;memset(data+16,42,len-16);assert(!MapImport(readData,NULL,len,"/folder/Big.map",name));assert(count()==1);assert(dbs[0].n==18);
- MapBeam(1,name);assert(sentLen==len&&!memcmp(data,sentData,len));
+ MapBeam(BUILTIN_MAPS,name);assert(sentLen==len&&!memcmp(data,sentData,len));
  reset();zeroSend=1;MapBeam(0,"Everard Island");assert(disconnected==exgErrDisconnected);
  reset();shortSend=3;MapBeam(0,"Everard Island");assert(sentLen==16&&!memcmp(data,sentData,16));assert(disconnects==1);
  for(i=0;i<12;i++){reset();len=i;importFail();}

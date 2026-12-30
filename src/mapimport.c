@@ -1,5 +1,6 @@
 // Storage-only import. No app globals, game state or cross-segment calls.
 #include "mapio.h"
+#include "mapcatalog.h"
 #include "game/mapthumb.h"
 
 #define MAP_CREATOR 'Rmrf'
@@ -34,10 +35,27 @@ static UInt32 ValidateFill(void *ctx, UInt8 *dst, UInt32 max)
 	return 0;
 }
 
+// Cold Exchange launches have no app globals. Keep the names in code 1.
+const Char *MapBuiltinName(UInt16 index)
+{
+	static const Char names[][MAP_IO_NAME] = BUILTIN_NAMES;
+	return names[index];
+}
+
+// The first database slot also means no built-in map matched.
+UInt16 MapBuiltinIndex(const Char *name)
+{
+	UInt16 i;
+	for (i = 0; i < BUILTIN_MAPS; i++)
+		if (StrCaselessCompare(name, MapBuiltinName(i)) == 0)
+			break;
+	return i;
+}
+
 // Names the app keeps for its own databases.
 static Boolean Reserved(const Char *n)
 {
-	return StrCaselessCompare(n, "Everard Island") == 0 ||
+	return MapBuiltinIndex(n) < BUILTIN_MAPS ||
 		StrCaselessCompare(n, "PalmBolo import") == 0 ||
 		StrCaselessCompare(n, "PalmBoloMapCache") == 0 ||
 		StrCaselessCompare(n, "PalmBoloSavedMap") == 0 ||
