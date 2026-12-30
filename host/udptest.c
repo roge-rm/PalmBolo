@@ -122,10 +122,12 @@ static void integration(void)
 	sourceLen = fread(source, 1, sizeof(source), f); fclose(f); assert(sourceLen);
 	for (int i = 0; i < 9; i++) dev[i].socket = -1;
 	for (int i = 0; i < 8; i++) open_dev(i);
+	ls_join_open(&dev[1].ls, &dev[1].link, "123456789abcdef");
 	ls_host_lobby(&dev[0].ls, "Everard Island", 0, 0, get_map, NULL);
 	uint32_t now;
 	for (now = 0; now < 4000; now += 10) poll_all(now);
 	assert(dev[0].ls.seated == 255);
+	assert(!strcmp(dev[0].ls.start.names[1], "123456789abcdef"));
 	for (int i = 1; i < 8; i++) assert(dev[i].ls.inLobby);
 	open_dev(8);
 	for (; now < 5000; now += 10) poll_all(now);
@@ -170,6 +172,7 @@ static void integration(void)
 	mapstore_host_bank(0); terrain = game_terrain_checksum();
 	for (int i = 0; i < 7; i++) {
 		assert(dev[i].ls.state == LS_PLAYING && dev[i].ls.sumsCompared > 0);
+		assert(dev[i].ls.refuelFix);
 		assert(game_checksum(&dev[i].game) == sum);
 		mapstore_host_bank(i); assert(game_terrain_checksum() == terrain);
 	}
@@ -185,12 +188,20 @@ static void framing(void)
 	UdpAddress a = {0x7f000001,5046}, b = {0x7f000001,5047}, dest;
 	uint8_t packet[UDP_PACKET + 1], reply[UDP_PACKET], data[64], from, rn, n;
 	uint8_t hello[] = {1,LS_VERSION,'A'};
+	uint8_t full[] = {1,LS_VERSION,'1','2','3','4','5','6','7','8','9','a','b','c','d','e','f',0};
 	uint32_t ip; uint16_t port;
 	assert(udp_ip("192.168.1.2", &ip) && ip == 0xc0a80102);
 	assert(!udp_ip("1.2.3", &ip) && !udp_ip("1.2.3.256", &ip) && !udp_ip("224.1.1.1", &ip));
 	assert(!udp_ip("1.2.3.4x", &ip) && !udp_ip("0.0.0.0", &ip));
 	assert(udp_port("65535", &port) && !udp_port("65536", &port) && !udp_port("0", &port));
 	udp_wire_open(&host, 1, 44, a); udp_wire_open(&client, 0, 55, a);
+	n = udp_wire_send(&client, 0, full, sizeof(full), &dest, packet);
+	packet[n-1] = 'x';
+	assert(!udp_wire_recv(&host,b,packet,n,&from,data,reply,&rn) && !host.peers[1].session);
+	packet[n-1] = 0;
+	assert(udp_wire_recv(&host,b,packet,n,&from,data,reply,&rn) == sizeof(full));
+	assert(!memcmp(data,full,sizeof(full)));
+	udp_wire_sync(&host,1,0);
 	n = udp_wire_send(&client, 0, hello, sizeof(hello), &dest, packet);
 	for (int i = 0; i < n; i++) assert(!udp_wire_recv(&host,b,packet,i,&from,data,reply,&rn));
 	assert(!host.peers[1].session);

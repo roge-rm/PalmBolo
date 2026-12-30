@@ -45,6 +45,9 @@ static UInt8 gPillSig[MAP_MAX_PILLS], gBaseSig[MAP_MAX_BASES];
 static UInt8 gShownPills, gShownBases;
 static UInt32 gShownSec = 0xFFFFFFFFUL;    // time left drawn, in seconds
 static Boolean gStatusDrawn;
+static const Char *gNotice;
+static UInt32 gNoticeEnd;
+static Boolean gNoticeNew;
 static UInt32 gScanTick;                   // game tick >> 4 of the last scan of the marks
 // What the overview showed on screen: the tank's pixel, the view rectangle
 // and a dirty rectangle of window pixels to copy again.
@@ -501,6 +504,7 @@ void SEC_COLD PanelOpen(const DeviceInfo *d, const GameState *game)
 	UInt16 i;
 
 	gGame = game;
+	gNotice = NULL;
 	for (i = 0; i < 256; i++)
 		gClassOf[i] = ClassOf((UInt8)i);
 	gHiRes = ScreenHiRes();
@@ -592,6 +596,12 @@ static void SEC_UI DrawGauge(UInt8 i, Coord x, Coord y, Coord w, Boolean inv)
 	} else {
 		for (k = 0; k < fw; k += 2)
 			Fill(bx + 1 + k, by + 1, 1, bh - 2, gBlack);
+	}
+	// The boat cost on the wood gauge.
+	if (i == 3) {
+		Coord at = bx + 1 + (bw - 2) * R_LGM_COST_BOAT / R_TANK_FULL_TREES;
+		Fill(at, by - 1, 1, 2, gBlack);
+		Fill(at, by + bh - 1, 1, 2, gBlack);
 	}
 }
 
@@ -928,6 +938,14 @@ IndexedColorType SEC_UI PanelBg(void)
 	return gBg;
 }
 
+// Show a live readout in place of the gauges, leaving the tools usable.
+void SEC_UI PanelNotice(const Char *msg)
+{
+	gNotice = msg;
+	gNoticeNew = true;
+	gNoticeEnd = gGame->tick + GAME_TICKS_PER_SECOND;
+}
+
 static void SEC_UI DrawIn(Boolean force, Coord py, Int32 vx, Int32 vy, Coord vw, Coord vh, Coord ts)
 {
 	if (gCovers) {
@@ -940,6 +958,20 @@ static void SEC_UI DrawIn(Boolean force, Coord py, Int32 vx, Int32 vy, Coord vw,
 	}
 	if (force)
 		gStatusDrawn = false;
+	if (gNotice && gGame->tick < gNoticeEnd) {
+		if (force || gNoticeNew || gStatusDrawn) {
+			FontID old = FntSetFont(stdFont);
+			UInt16 n = StrLen(gNotice);
+
+			Erase(0, py, gW, gPanelH);
+			SetBlack();
+			WinDrawChars(gNotice, n, (gW - FntCharsWidth(gNotice, n)) / 2, py + (gPanelH - FntLineHeight()) / 2);
+			FntSetFont(old);
+			gNoticeNew = gStatusDrawn = false;
+		}
+		return;
+	}
+	gNotice = NULL;
 	DrawStatus(py);
 }
 

@@ -54,11 +54,10 @@ Boolean SEC_NET NetIsHost(void);
 UInt8 SEC_NET NetSlot(void);
 const Char * SEC_NET NetWhy(void);
 
-// The lobby, a row for each tank: players first, then bots. Fills name
-// (kNameLen bytes) and a note: the team, or how much of the map they have.
-// Returns the rows.
+// Players first, then bots. Allow kNameLen + 2 bytes for a slot suffix.
+// Width is in the current font. Pass NULL for note on the results screen.
 UInt8 SEC_NET NetRows(void);
-void SEC_NET NetRow(UInt8 i, Char *name, Char *note);
+void SEC_NET NetRow(UInt8 i, Char *name, Coord width, Char *note);
 // The map's name and a line on how things stand.
 const Char * SEC_NET NetMapName(void);
 void SEC_NET NetStatus(Char *buf);
@@ -66,7 +65,7 @@ void SEC_NET NetStatus(Char *buf);
 UInt16 SEC_NET NetLobbySeq(void);
 // Whether there are joiners to start with.
 Boolean SEC_NET NetCanStart(void);
-// A player's name in the game, for the results.
+// A player's name in the game.
 const Char * SEC_NET NetName(UInt8 slot);
 
 // In the game: whether the next tick can run, and runs it with this

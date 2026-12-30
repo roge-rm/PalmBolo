@@ -18,9 +18,12 @@ static Boolean gMenuOpen;   // no drawing while a menu is showing
 static Boolean gFull;       // next draw repaints everything
 static UInt16 gForm;        // the form on screen, 0 before the first
 static Boolean gInGame;     // a game is being played: the state is live
+static Boolean gEmptyFire;
 static UInt8 gFire;         // ticks of fire left from a 5-way centre press
 static Int8 gSight;         // gunsight steps asked for by taps, sent next tick
-static UInt8 gAction;       // builder action chosen, LGM_TREE to LGM_MINE
+static UInt8 gTool, gLastTool;
+static Boolean gTools;
+static UInt32 gToolsHeld;   // ignore picker keys until released
 static UInt8 gBuild, gBuildX, gBuildY;  // builder order to send next tick
 static Boolean gDemo;       // the title's demo game is playing
 static Boolean gDemoSave;   // SaveAllowed() from before the demo
@@ -71,6 +74,7 @@ static void SEC_COLD Defaults(void)
 
 	MemSet(&gPrefs, sizeof(gPrefs), 0);
 	gPrefs.sound = 1;
+	gPrefs.timeLimit = 1; // Five minutes.
 	gPrefs.autoSlow = 1;
 	gPrefs.numBots = kDefBots;
 	gPrefs.botLevel = kDefLevel;
@@ -225,9 +229,27 @@ static void SEC_COLD LeaveGame(void)
 	}
 }
 
+static void Tools(Boolean show)
+{
+	gTools = show;
+	gToolsHeld |= KeyCurrentState();
+	gFire = 0;
+	KeysClear();
+	if (show) {
+		if (PanelCovers() && PanelToggle())
+			gFull = true;
+		gTool = gLastTool;
+	}
+	ViewSetAction(show ? gTool : kToolsClosed);
+	gDirty = true;
+}
+
 static Boolean SEC_COLD HandleMenu(UInt16 id)
 {
 	switch (id) {
+	case MainMenuTools:
+		Tools(!gTools);
+		return true;
 	case MainMenuAbout:
 		// An alert would hold up everyone in a network game.
 		if (!(gNet && gInGame))
@@ -564,6 +586,11 @@ static Boolean GameHandler(EventType *e)
 		return true;
 	case frmCloseEvent:
 		gFormOpen = false;
+		if (gTools)
+			Tools(false);
+		gToolsHeld = 0;
+		gEmptyFire = false;
+		gFire = gSight = 0;
 		SoundStop();
 		KeysStop();
 		ViewClose();
@@ -578,11 +605,12 @@ static Boolean GameHandler(EventType *e)
 // under the gunsight.
 static void KeyAction(UInt8 a)
 {
+	if (gTools && a != KA_MENU)
+		Tools(false);
 	if (a >= KA_TREE && a <= KA_MINE) {
-		gAction = (UInt8)(a - KA_TREE);
-		ViewSetAction(gAction);
+		gLastTool = (UInt8)(a - KA_TREE);
 		KeysTarget(&gGame, &gBuildX, &gBuildY);
-		gBuild = (UInt8)(gAction + 1);
+		gBuild = (UInt8)(gLastTool + 1);
 	} else if (a == KA_NEAR || a == KA_FAR) {
 		gSight = (Int8)(gSight + (a == KA_NEAR ? -1 : 1));
 	} else if (a == KA_OVERVIEW) {
@@ -591,6 +619,14 @@ static void KeyAction(UInt8 a)
 	} else if (a == KA_MENU) {
 		EvtEnqueueKey(vchrMenu, 0, commandKeyMask);
 	}
+}
+
+static void ClearInput(void)
+{
+	KeysClear();
+	gFire = 0;
+	gSight = 0;
+	gBuild = BUILD_NONE;
 }
 
 // Returns true when the event was dealt with.
@@ -604,7 +640,7 @@ static Boolean HandleEvent(EventType *e)
 	// MenuHandleEvent can consume this before the application's switch.
 	if (e->eType == menuOpenEvent) {
 		gMenuOpen = true;
-		KeysClear();
+		ClearInput();
 	}
 
 	// A menu drag-cancel can be consumed without posting menuEvent.
@@ -615,7 +651,7 @@ static Boolean HandleEvent(EventType *e)
 		    WinGetActiveWindow() == e->data.winEnter.enterWindow) {
 			gMenuOpen = false;
 			gDirty = gFull = true;
-			KeysClear();
+			ClearInput();
 		}
 	}
 
@@ -627,7 +663,7 @@ static Boolean HandleEvent(EventType *e)
 		    !(e->data.keyDown.modifiers & autoRepeatKeyMask)) {
 			gMenuOpen = !gMenuOpen;
 			gDirty = gFull = true;
-			KeysClear();
+			ClearInput();
 		}
 
 		if (!(e->data.keyDown.modifiers & autoRepeatKeyMask))
@@ -659,8 +695,7 @@ static Boolean HandleEvent(EventType *e)
 	if (e->eType == keyDownEvent && (IsGameKey(e->data.keyDown.chr) ||
 	    e->data.keyDown.chr == vchrTxCenter))
 		return true;
-	// A tap on the map sends the builder there with the chosen action. The
-	// button row along the bottom chooses the action or moves the gunsight.
+	// A tap on the map targets the selected builder tool.
 	if (gForm == GameForm && !gMenuOpen && e->eType == penDownEvent &&
 	    e->screenX >= 0 && e->screenY >= 0) {
 		RectangleType bounds;
@@ -677,17 +712,22 @@ static Boolean HandleEvent(EventType *e)
 			if (MenuHandleEvent(0, e, &err))
 				return true;
 			b = ViewTap(e->screenX, e->screenY, &mx, &my);
+			if (ViewHasMessage())
+				return true;
 			if (b < 0) {
-				gBuild = (UInt8)(gAction + 1);
+				if (!gTools || gTool > LGM_MINE)
+					return true;
+				gLastTool = gTool;
+				gBuild = (UInt8)(gTool + 1);
 				gBuildX = mx;
 				gBuildY = my;
+				Tools(false);
 				LOG(("build %u at %u,%u", (UInt16)gBuild, (UInt16)mx, (UInt16)my));
-			} else if (b == kTapPanel) {
-				if (PanelToggle())
-					gDirty = gFull = true;
+			} else if (b == kTapPanel || b == 7) {
+				KeyAction(KA_OVERVIEW);
 			} else if (b <= LGM_MINE) {
-				gAction = (UInt8)b;
-				ViewSetAction(gAction);
+				gTool = (UInt8)b;
+				ViewSetAction(gTool);
 			} else {
 				gSight = b == LGM_MINE + 1 ? -1 : 1;
 			}
@@ -737,7 +777,7 @@ static Boolean HandleEvent(EventType *e)
 	case winEnterEvent:
 	case winExitEvent:
 		gDirty = gFull = true;
-		KeysClear();
+		ClearInput();
 		break;
 	default:
 		break;
@@ -771,6 +811,8 @@ static GameInput ReadInputs(void)
 	UInt32 k = KeyCurrentState();
 	GameInput in;
 
+	gToolsHeld &= k;
+	k &= ~gToolsHeld;
 	in.keys = 0;
 	in.opts = (UInt8)((gPrefs.autoSlow ? OPT_AUTOSLOW : 0) | (gPrefs.autoSight ? OPT_AUTOSIGHT : 0));
 	if (k & keyBitHard1)
@@ -781,6 +823,37 @@ static GameInput ReadInputs(void)
 		in.keys |= KeyMask(gPrefs.keys[2]);
 	if (k & keyBitHard4)
 		in.keys |= KeyMask(gPrefs.keys[3]);
+	// Only the app buttons mapped to opposing turns can open Tools.
+	if (!gTools && !gMenuOpen && !gDemo &&
+	    (in.keys & (IN_LEFT | IN_RIGHT)) == (IN_LEFT | IN_RIGHT)) {
+		if (PanelCovers()) {
+			Tools(false);
+			KeyAction(KA_OVERVIEW);
+		} else {
+			Tools(true);
+		}
+		in.keys = 0;
+		k = 0;
+	}
+	if (gTools) {
+		gToolsHeld |= k;
+		if (!gMenuOpen && !ViewHasMessage()) {
+			if (k & keyBitHard4) {
+				Tools(false);
+			} else if (k & keyBitHard3) {
+				if (gTool == 5 || gTool == 6)
+					gSight = gTool == 5 ? -1 : 1;
+				else
+					KeyAction((UInt8)(KA_TREE + gTool));
+			} else if (k & (keyBitPageUp | keyBitPageDown)) {
+				gTool = (UInt8)((gTool + (k & keyBitPageUp ? 7 : 1)) & 7);
+				ViewSetAction(gTool);
+			}
+		}
+		in.keys = 0;
+		gFire = 0;
+		k = 0;
+	}
 	if (k & kKeyNavLeft)
 		in.keys |= IN_LEFT;
 	if (k & kKeyNavRight)
@@ -789,7 +862,8 @@ static GameInput ReadInputs(void)
 		in.keys |= IN_FASTER;
 	if (k & keyBitPageDown)
 		in.keys |= IN_SLOWER;
-	in.keys |= KeysHeld();
+	if (!gTools)
+		in.keys |= KeysHeld();
 	if ((k & kKeyNavSelect) || gFire) {
 		in.keys |= IN_FIRE;
 		if (gFire)
@@ -1310,6 +1384,21 @@ static void EventLoop(void)
 			if (gNet && !NetReady())
 				break;
 			in = ReadInputs();
+			if (in.build == BUILD_ROAD || in.build == BUILD_WALL) {
+				UInt8 t = game_terrain(in.buildX, in.buildY);
+				if (t == TERRAIN_FOREST || t == TERRAIN_MINE_FOREST)
+					PanelNotice("Forest, gather trees");
+				else if (t == TERRAIN_RIVER && in.build == BUILD_WALL)
+					PanelNotice(gGame.tanks[vt].trees < R_LGM_COST_BOAT ?
+						"Boat needs 20 trees" : "Boat, 20 trees");
+				else if (t == TERRAIN_RIVER)
+					PanelNotice("Bridge, 2 trees");
+			} else if ((in.keys & IN_FIRE) && !gGame.tanks[vt].shells && !gGame.tanks[vt].destroyed) {
+				if (!gEmptyFire)
+					PanelNotice("No shells. Stop at a base.");
+				gEmptyFire = true;
+			} else
+				gEmptyFire = false;
 
 			// Bot tanks ignore their entry; the rest have nobody at the keys.
 			MemSet(all, sizeof(all), 0);

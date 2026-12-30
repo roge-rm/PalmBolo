@@ -167,6 +167,9 @@ typedef struct Lockstep {
 	// Why it stopped. For a desync: the tick, our checksum and theirs.
 	uint8_t stop, badSlot;
 	uint32_t badTick, badLocal, badRemote;
+
+	// The host locks the bot rules at START, after the lobby agrees.
+	uint8_t refuelCap[LS_SLOTS], refuelFix, shortHello;
 } Lockstep;
 
 // The host: opens the lobby on an open link end, with its own name.

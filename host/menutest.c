@@ -23,12 +23,55 @@ static int decode(const uint8_t *p, size_t n, size_t chunk, uint8_t *pixels)
 	return map_thumb(&s, pixels);
 }
 
+static int detail(const uint8_t *p, size_t n, size_t chunk, uint8_t *pixels)
+{
+	Input in = {p, n, 0, chunk};
+	MapSource s;
+	memset(&s, 0, sizeof(s)); s.ctx = &in; s.fill = fill;
+	s.eof = 1;  /* The first pass read to EOF. */
+	return map_thumb_detail(&s, pixels);
+}
+
+static void title_geometry(int height, int count)
+{
+	FrontButton buttons[4], *first = buttons, *last = &buttons[count-1];
+	int i, j, top, bottom;
+	for (i = 0; i < count; i++) {
+		FrontButton *b = &buttons[i];
+		front_title_button(height, count, i, b);
+		assert(b->w >= 74 && b->h >= 14);
+		assert(b->x >= 2 && b->x + b->w <= 158);
+		assert(b->y >= 114 && b->y + b->h <= height - 14);
+		for (j = 0; j < i; j++) {
+			FrontButton *p = &buttons[j];
+			assert(p->y + p->h + 4 <= b->y ||
+				(p->y == b->y && p->x + p->w + 4 <= b->x));
+		}
+	}
+	top = first->y - 112;
+	bottom = height - 12 - last->y - last->h;
+	assert(abs(top - bottom) <= 1);
+	if (height >= 210) {
+		for (i = 0; i < count; i++) {
+			assert(buttons[i].x * 2 + buttons[i].w == 160);
+			if (i) assert(buttons[i].y > buttons[i-1].y);
+		}
+	} else if (height == 160) {
+		assert(first->x == buttons[count-2].x);
+		assert(last->y == buttons[count-2].y);
+		if (count == 3) assert(first->x + first->w == last->x + last->w);
+		else assert(first->y == buttons[1].y && buttons[1].x == last->x);
+	}
+}
+
 static void geometry(void)
 {
 	int h, i, y, next, size, list;
 	const int setup[] = {27,44,61,78,95,112};
 	const int settings[] = {26,43,57,71,101,120};
 	for (h = 160; h <= 240; h++) {
+		title_geometry(h, 3);
+		title_geometry(h, 4);
 		for (i = 0; i < 6; i++) {
 			y = setup[i] + front_shift(NewGameForm, setup[i], h);
 			assert(y >= 22 && y + 12 <= h - 23);
@@ -47,8 +90,10 @@ static void geometry(void)
 		assert(26 + size + 1 < list);
 		assert((h - 28 - list) / 11 >= 3);
 		if (h >= 210) {
-			y = 116 + (h - 210) / 2 + 3 * 21;
-			assert(y + 14 < h - 12);
+			// Room for the map name and the framed Time limit above the headings.
+			assert(27 + 11 + 2 <= 27 + front_shift(NewGameForm, 27, h) - 15);
+			y = 61 + front_shift(NewGameForm, 61, h);
+			assert(y + 13 + 2 <= 78 + front_shift(NewGameForm, 78, h) - 15);
 		}
 	}
 }
@@ -90,6 +135,7 @@ static void resource_geometry(void)
 int main(void)
 {
 	uint8_t pixels[4096], other[4096], bad[64];
+	MapThumbBox box;
 	/* A pill and base on the same reduced cells as two grass runs. */
 	const uint8_t sample[] = {
 		'B','M','A','P','B','O','L','O',1,1,1,0,
@@ -100,6 +146,10 @@ int main(void)
 	const uint8_t different[] = {
 		'B','M','A','P','B','O','L','O',1,0,0,0,
 		7,0,0,4,0x34,0x17,0x50, 4,255,255,255
+	};
+	const uint8_t corner[] = {
+		'B','M','A','P','B','O','L','O',1,1,0,0,
+		255,255,255,15,50, 5,255,253,255,0x85
 	};
 	size_t i, n;
 	FILE *f;
@@ -118,6 +168,28 @@ int main(void)
 	assert(memcmp(pixels, other, sizeof(pixels)) == 0);
 	assert(decode(different, sizeof(different), 2, pixels) == MAP_OK);
 	assert(pixels[0] == THUMB_ROAD);
+	assert(detail(different, sizeof(different), 1, pixels) == MAP_OK);
+	assert(pixels[0] == THUMB_ROAD && pixels[1] == THUMB_WATER);
+	assert(pixels[2] == THUMB_LAND && pixels[3] == THUMB_FOREST);
+	assert(decode(corner, sizeof(corner), 1, pixels) == MAP_OK);
+	assert(detail(corner, sizeof(corner), 1, pixels) == MAP_OK);
+	map_thumb_bounds(pixels, &box);
+	assert(box.size == 7);
+	i = (box.top + 3)*64 + box.left + 2;
+	assert(pixels[i] == THUMB_FOREST && pixels[i+1] == THUMB_FOREST && pixels[i+2] == THUMB_PILL);
+	/* A changed source can fall outside either edge of the crop. */
+	assert(decode(corner, sizeof(corner), 1, pixels) == MAP_OK);
+	assert(detail(different, sizeof(different), 1, pixels) == MAP_ERR_DATA);
+	assert(decode(different, sizeof(different), 1, pixels) == MAP_OK);
+	assert(detail(corner, sizeof(corner), 1, pixels) == MAP_ERR_DATA);
+	/* Empty and full-width maps keep the first pass without reading again. */
+	assert(decode(different, 12, 1, pixels) == MAP_OK);
+	assert(detail(different, 0, 1, pixels) == MAP_OK);
+	for (i = 0; i < sizeof(pixels); i++) assert(pixels[i] == THUMB_SEA);
+	memcpy(bad, corner, sizeof(corner)); bad[12] = 0;
+	assert(decode(bad, sizeof(corner), 1, pixels) == MAP_OK);
+	assert(detail(bad, 0, 1, pixels) == MAP_OK);
+	assert(pixels[63*64] == THUMB_PILL && pixels[4095] == THUMB_FOREST);
 	for (i = 0; i < 23; i++) assert(decode(sample, i, 3, pixels) != MAP_OK);
 	memcpy(bad, sample, sizeof(sample)); bad[0] = 'X';
 	assert(decode(bad, sizeof(sample), 1, pixels) == MAP_ERR_HEADER);
@@ -135,9 +207,25 @@ int main(void)
 	assert(decode(file, n, 256, pixels) == MAP_OK);
 	assert(decode(file, n, 7, other) == MAP_OK);
 	assert(memcmp(pixels, other, sizeof(pixels)) == 0);
-	for (i = 0; i < sizeof(pixels); i++) { assert(pixels[i] < THUMB_COLOURS); seen[pixels[i]]++; }
+	map_thumb_bounds(pixels, &box);
+	assert(box.size == 31);
+	assert(detail(file, n, 256, pixels) == MAP_OK);
+	assert(detail(file, n, 1, other) == MAP_OK);
+	assert(memcmp(pixels, other, sizeof(pixels)) == 0);
+	map_thumb_bounds(pixels, &box);
+	assert(box.size == 57);
+	assert(box.left >= 0 && box.left + box.size <= MAP_THUMB_SIZE);
+	assert(box.top >= 0 && box.top + box.size <= MAP_THUMB_SIZE);
+	for (i = 0; i < sizeof(pixels); i++) {
+		int x = i % MAP_THUMB_SIZE, y = i / MAP_THUMB_SIZE;
+		assert(pixels[i] < THUMB_COLOURS);
+		seen[pixels[i]]++;
+		if (pixels[i] == THUMB_SEA) continue;
+		assert(x >= box.left + 2 && x < box.left + box.size - 2);
+		assert(y >= box.top + 2 && y < box.top + box.size - 2);
+	}
 	assert(seen[THUMB_SEA] && seen[THUMB_LAND] && seen[THUMB_FOREST]);
-	assert(seen[THUMB_BASE] && seen[THUMB_PILL]);
+	assert(seen[THUMB_BASE] == file[10] && seen[THUMB_PILL] == file[9]);
 	free(file);
 	puts("Menu geometry (160..240), map decoding, malformed maps and chunked reads passed.");
 	return 0;

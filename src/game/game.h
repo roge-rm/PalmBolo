@@ -285,6 +285,9 @@ uint8_t game_owner_kind(const GameState *s, uint8_t owner, uint8_t viewer);
 // a bot drives ignores its entry.
 void game_tick(GameState *s, const GameInput *in);
 
+// Use the original bot steering when playing with older protocol 3 peers.
+void game_tick_v3(GameState *s, const GameInput *in);
+
 // Hands tank t to a bot of level, from where it is now, or back to its
 // player with BOT_OFF. Every Palm in a game must do this on the same tick.
 void game_set_bot(GameState *s, uint8_t t, uint8_t level);

@@ -112,7 +112,8 @@ uint8_t udp_wire_recv(UdpWire *w, UdpAddress address, const uint8_t *p,
 		}
 		if (i == LINK_MAX_NODES) {
 			// Only a complete lockstep HELLO can reserve an endpoint.
-			if (p[UDP_HEADER] != WIRE_HELLO || len < 2 || len > 17) return 0;
+			if (p[UDP_HEADER] != WIRE_HELLO || len < 2 || len > 2 + LS_NAME ||
+			    (len == 2 + LS_NAME && p[size - 1] != 0)) return 0;
 			if (!w->accepting || !freeNode || p[UDP_HEADER + 1] != LS_VERSION) {
 				net_zero(reject, sizeof(reject)); reject[0] = WIRE_STOP;
 				reject[1] = p[UDP_HEADER + 1] != LS_VERSION ? LS_STOP_VERSION : LS_STOP_FULL;

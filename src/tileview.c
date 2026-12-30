@@ -16,9 +16,7 @@
 // drawn over the tiles each frame the game ticked, and erased next time by
 // drawing the tiles under them again. The view follows the tank.
 //
-// Under the view is the status panel (panel.c), then along the bottom a
-// row of buttons: the five builder actions, the one chosen shown inverted,
-// and the gunsight nearer and further.
+// The tool picker and network messages share the status panel's space.
 #include "palmbolo.h"
 #include "screendraw.h"
 #include "resource.h"
@@ -41,11 +39,9 @@ static UInt16 gNumOld;
 // Pills and bases as last drawn: x, y, owner, armour and inTank (pills).
 static UInt8 gPillLook[MAP_MAX_PILLS][5], gBaseLook[MAP_MAX_BASES][2];
 static UInt16 gShownDeaths = 0xFFFF;
-// The button row: its height and top, the action shown chosen, and whether
-// it needs drawing. The panel is between the view and the row.
-#define kButtons 7
-static Coord gBarH, gBarY, gPanelH, gLine;
-static UInt8 gAction, gBarShown = 0xFF;
+#define kButtons 8
+static Coord gBarH, gBarY, gLine;
+static UInt8 gAction = kToolsClosed, gBarShown = kToolsClosed;
 static Boolean gWasCovered;
 // The map editor's view (ViewEditOpen): no tank, sprites or panel, and its
 // own button row of gEditButtons labels in gEditText.
@@ -300,6 +296,33 @@ static Boolean SEC_COLD Mask1Works(void)
 	return ok;
 }
 
+// Bake a white ring with a dark edge into both sheets once per game.
+static void SEC_COLD SightRing(Boolean mask)
+{
+	RectangleType r;
+	Coord x, y, dx, dy, d;
+	IndexedColorType fg = 0, ink = mask ? (gMask1 ? 1 : AllOnes()) : gBlack;
+	WinHandle old = WinSetDrawWindow(mask ? gMasks : gSprites);
+
+	if (ScreenNewWin())
+		fg = WinSetForeColor(ink);
+	CellRect(mask ? AS_GUNSIGHT - ART_TANK_CELLS + 32 : AS_GUNSIGHT, &r);
+	for (y = 0; y < gTs; y++) {
+		dy = 2 * y + 1 - gTs;
+		for (x = 0; x < gTs; x++) {
+			dx = 2 * x + 1 - gTs;
+			d = dx * dx + dy * dy;
+			if (gTs == 16)
+				d /= 4;
+			Fill(r.topLeft.x + x, r.topLeft.y + y, 1, 1,
+				d <= 64 && d >= (mask ? 16 : 36) ? ink : 0);
+		}
+	}
+	if (ScreenNewWin())
+		WinSetForeColor(fg);
+	WinSetDrawWindow(old);
+}
+
 // Returns false if a sheet couldn't be made.
 static Boolean SEC_COLD LoadSheets(void)
 {
@@ -324,6 +347,10 @@ static Boolean SEC_COLD LoadSheets(void)
 	if (!gMasks)
 		gMasks = LoadSheet(ArtMaskBmp, ART_MASK_CELLS, false, &gMaskB);
 	LOG(("mask sheet %s", gMask1 ? "1-bit" : "screen depth"));
+	if (gSprites && gMasks) {
+		SightRing(true);
+		SightRing(false);
+	}
 	return gSheet && gSprites && gMasks;
 }
 
@@ -415,7 +442,7 @@ void SEC_COLD ViewResized(void)
 {
 	FormType *frm = FrmGetActiveForm();
 	RectangleType r;
-	Coord w, h;
+	Coord w, h, panelH;
 	Int32 cx = gVx + gW / 2, cy = gVy + gH / 2;
 
 	if (frm) {
@@ -438,12 +465,11 @@ void SEC_COLD ViewResized(void)
 		gBarH = (gBarH + 1) & ~1;
 	NativeOff();
 	gW = w;
-	gPanelH = PanelLayout(w);
-	if (gEdit)
-		gPanelH = 0;
-	gH = h - gBarH - gPanelH;
-	gBarY = gH + gPanelH;
-	gBarShown = 0xFF;
+	panelH = PanelLayout(w);
+	if (!gEdit)
+		gBarH = panelH;
+	gBarY = gH = h - gBarH;
+	gBarShown = kToolsClosed;
 	gVx = cx - gW / 2;
 	gVy = cy - gH / 2;
 }
@@ -1208,7 +1234,7 @@ static void SEC_UI DrawSprites(void)
 		WinResetClip();
 }
 
-static const Char kButtonText[] = "Tree\0Road\0Wall\0Pill\0Mine\0Near\0Far\0";
+static const Char kButtonText[] = "Tree\0Road\0Wall\0Pill\0Mine\0Near\0Far\0Map\0";
 
 // Draws sprite sheet cell (a whole cell, no mask) with its top left at x, y.
 static void SEC_UI CopyIcon(UInt16 cell, Coord x, Coord y)
@@ -1232,6 +1258,11 @@ void SEC_UI ViewIcon(UInt16 cell, Coord x, Coord y)
 // A line shown in place of the button row (network play's "waiting for").
 static Char gMsg[48];
 static Boolean gMsgOn, gMsgNew;
+
+Boolean SEC_UI ViewHasMessage(void)
+{
+	return gMsgOn;
+}
 
 void SEC_UI ViewMessage(const Char *msg)
 {
@@ -1281,7 +1312,7 @@ static void SEC_UI DrawBar(Boolean force)
 		len = StrLen(p);
 		if (i > 0)
 			Fill(x0, gBarY, 1, gBarH, gBlack);
-		if (gSprites) {
+		if (gSprites && i < 7) {
 			Coord iy = gBarY + 2 + (gBarH - 2 - gTs) / 2;
 
 			// The chosen one sits on a black plate.
@@ -1309,6 +1340,17 @@ void SEC_UI ViewSetAction(UInt8 action)
 	gAction = action;
 }
 
+static void SEC_UI DrawPanel(Boolean full)
+{
+	if (gMsgOn || gAction != kToolsClosed) {
+		DrawBar(full);
+	} else {
+		PanelDraw(full || gMsgNew || gBarShown != kToolsClosed, gH, gVx, gVy, gW, gH, gTs);
+		gBarShown = kToolsClosed;
+		gMsgNew = false;
+	}
+}
+
 static Int16 SEC_EDITOR ZoomTap(Int32 nx, Int32 ny, UInt8 *mx, UInt8 *my);
 
 Int16 SEC_UI ViewTap(Coord x, Coord y, UInt8 *mx, UInt8 *my)
@@ -1316,7 +1358,7 @@ Int16 SEC_UI ViewTap(Coord x, Coord y, UInt8 *mx, UInt8 *my)
 	Int32 nx = (Int32)x * gTs / 8, ny = (Int32)y * gTs / 8;
 	Int16 nb = gEdit ? gEditButtons : kButtons;
 
-	if (ny >= gBarY) {
+	if (ny >= gBarY && (gEdit || (gAction != kToolsClosed && !gMsgOn))) {
 		Int16 b = (Int16)(nx * nb / (gW > 0 ? gW : 1));
 
 		return b < nb ? b : nb - 1;
@@ -1600,10 +1642,9 @@ void SEC_UI ViewFrame(Boolean full, Boolean ticked)
 #endif
 
 	if (!full && !ticked) {
-		// A new line can come while nothing moves.
-		if (gMsgNew) {
+		if (gMsgNew || gBarShown != gAction) {
 			NativeOn();
-			DrawBar(false);
+			DrawPanel(false);
 			NativeOff();
 		}
 		return;
@@ -1689,8 +1730,7 @@ void SEC_UI ViewFrame(Boolean full, Boolean ticked)
 	PART(4);
 	gShownDeaths = k->deaths;
 	MARK(LP_VIEW);
-	PanelDraw(full, gH, gVx, gVy, gW, gH, gTs);
-	DrawBar(full);
+	DrawPanel(full);
 	MARK(LP_PANEL);
 	PART(5);
 	NativeOff();

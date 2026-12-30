@@ -36,15 +36,19 @@ static uint8_t colour(uint8_t terrain)
 	}
 }
 
-// Higher-valued features survive reduction of each four-square block.
-static void put(uint8_t *p, uint8_t x, uint8_t y, uint8_t v)
+// Higher-valued features survive reduction. Check the crop in case
+// the source changed between reads.
+static int put(uint8_t *p, int x, int y, int shift, uint8_t v)
 {
-	if (!p) return;
-	p += (y >> 2) * MAP_THUMB_SIZE + (x >> 2);
+	if (!p) return 1;
+	if (x < 0 || y < 0 || (x >> shift) >= MAP_THUMB_SIZE ||
+	    (y >> shift) >= MAP_THUMB_SIZE) return 0;
+	p += (y >> shift) * MAP_THUMB_SIZE + (x >> shift);
 	if (*p < v) *p = v;
+	return 1;
 }
 
-int map_thumb(MapSource *s, uint8_t *p)
+static int decode(MapSource *s, uint8_t *p, int left, int top, int shift)
 {
 	uint8_t h[12], item[6];
 	int i, j, v, x, end, state, remain, half, nib, last;
@@ -56,7 +60,8 @@ int map_thumb(MapSource *s, uint8_t *p)
 		return MAP_ERR_COUNTS;
 	for (i = 0; i < 3; i++) for (j = 0; j < h[9 + i]; j++) {
 		if (!bytes(s, item, i == 0 ? 5 : i == 1 ? 6 : 3)) return MAP_ERR_SHORT;
-		if (i < 2) put(p, item[0], item[1], i == 0 ? THUMB_PILL : THUMB_BASE);
+		if (i < 2 && !put(p, item[0] - left, item[1] - top, shift,
+		                  i == 0 ? THUMB_PILL : THUMB_BASE)) return MAP_ERR_DATA;
 	}
 	for (;;) {
 		v = next(s);
@@ -78,11 +83,32 @@ int map_thumb(MapSource *s, uint8_t *p)
 				} else {
 					j = state == 1 ? 1 : remain;
 					if (x + j > end) return MAP_ERR_DATA;
-					while (j--) { put(p, (uint8_t)x, h[1], colour((uint8_t)nib)); x++; remain--; }
+					while (j--) {
+						if (!put(p, x - left, h[1] - top, shift, colour((uint8_t)nib)))
+							return MAP_ERR_DATA;
+						x++;
+						remain--;
+					}
 					if (!remain) state = 0;
 				}
 			}
 		}
 		if (x != end || (state && !last)) return MAP_ERR_DATA;
 	}
+}
+
+int map_thumb(MapSource *s, uint8_t *p)
+{
+	return decode(s, p, 0, 0, 2);
+}
+
+int map_thumb_detail(MapSource *s, uint8_t *p)
+{
+	MapThumbBox box;
+	if (!p) return MAP_OK;
+	map_thumb_bounds(p, &box);
+	if (box.size > MAP_THUMB_SIZE / 2) return MAP_OK;
+	s->pos = s->n = s->eof = 0;
+	// Each cell of the first pass covers four map squares on each axis.
+	return decode(s, p, box.left * 4, box.top * 4, box.size <= MAP_THUMB_SIZE / 4 ? 0 : 1);
 }

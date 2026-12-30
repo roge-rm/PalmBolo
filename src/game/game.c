@@ -790,7 +790,7 @@ void game_set_bot(GameState *s, uint8_t t, uint8_t level)
 
 void game_bot_inputs(GameState *s, const GameInput *in, GameInput *out)
 {
-	bots_tick(s, in, out);
+	bots_tick(s, in, out, 0);
 }
 
 // xorshift32
@@ -830,7 +830,7 @@ extern void tick_part(uint8_t n);
 #define TP(n) ((void)0)
 #endif
 
-void game_tick(GameState *s, const GameInput *in)
+static void tick(GameState *s, const GameInput *in, uint8_t legacy)
 {
 	GameInput bin[GAME_MAX_TANKS];
 	uint8_t i;
@@ -843,7 +843,7 @@ void game_tick(GameState *s, const GameInput *in)
 	// Bots make their tanks' keys first, all from the state at the start
 	// of the tick.
 	if (s->botMask) {
-		bots_tick(s, in, bin);
+		bots_tick(s, in, bin, legacy);
 		in = bin;
 	}
 	TP(2);
@@ -873,6 +873,16 @@ void game_tick(GameState *s, const GameInput *in)
 	if (s->timeLimit && s->tick >= s->timeLimit)
 		s->over = 1;
 	g_occ_on = 0;
+}
+
+void game_tick(GameState *s, const GameInput *in)
+{
+	tick(s, in, 0);
+}
+
+void game_tick_v3(GameState *s, const GameInput *in)
+{
+	tick(s, in, 1);
 }
 
 static uint32_t SEC_COLD c8(uint32_t crc, uint8_t v)

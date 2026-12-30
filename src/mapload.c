@@ -88,6 +88,10 @@ Boolean SEC_COLD MapPreview(UInt16 index, const Char *name, UInt8 *pixels)
 		if (!h) return false;
 		map_source_memory(&ms, &mm, MemHandleLock(h), MemHandleSize(h));
 		err = map_thumb(&ms, pixels);
+		if (err == MAP_OK) {
+			mm.pos = 0;
+			err = map_thumb_detail(&ms, pixels);
+		}
 		MemHandleUnlock(h);
 		DmReleaseResource(h);
 	} else {
@@ -101,6 +105,11 @@ Boolean SEC_COLD MapPreview(UInt16 index, const Char *name, UInt8 *pixels)
 		r.numRecs = DmNumRecords(r.db);
 		ms.fill = DbFill; ms.ctx = &r; ms.pos = ms.n = ms.eof = 0;
 		err = map_thumb(&ms, pixels);
+		if (err == MAP_OK) {
+			DbRelease(&r);
+			r.rec = 0;
+			err = map_thumb_detail(&ms, pixels);
+		}
 		DbRelease(&r);
 		DmCloseDatabase(r.db);
 	}

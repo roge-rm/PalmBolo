@@ -2,7 +2,7 @@
 #define RESOURCE_H
 
 // The version, for the VERSION resource, the About alert and the log.
-#define kAppVersion         "0.12.1"
+#define kAppVersion         "0.13.0"
 
 #define MapListForm         1000
 #define MapList             1001
@@ -66,6 +66,7 @@
 #define MainMenuTitle       1003
 #define MainMenuQuit        1002
 #define MainMenuSelfTest    1004
+#define MainMenuTools       1005
 
 #define AboutAlert          1100
 #define RomIncompatibleAlert 1101

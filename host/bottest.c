@@ -101,7 +101,7 @@ static void planner(void)
  // A live obstruction invalidates a kept route before driving into it.
  setup(100,100,106,100); plan(106,100);g.bots[0].boatTask=2;
  {uint8_t nx=g.bots[0].way[0][0],ny=g.bots[0].way[0][1];next_square(&g,&g.tanks[0],&nx,&ny);mapstore_set(nx,ny,TERRAIN_BUILDING);}
- navigate(&g,0,&input[0]); assert(g.bots[0].wayN==0 && !g.bots[0].boatTask && g.bots[0].want && !(input[0].keys&IN_FASTER));
+ navigate(&g,0,&input[0],0); assert(g.bots[0].wayN==0 && !g.bots[0].boatTask && g.bots[0].want && !(input[0].keys&IN_FASTER));
  mined_window();
  (void)y;
  puts("planner: cheaper detour, exact hazard cost, full window, heap decrease, mined window and changed obstacle pass");
@@ -238,6 +238,40 @@ static void put_base(uint8_t i,uint8_t x,uint8_t y)
  memset(b,0,sizeof(*b));b->x=x;b->y=y;b->owner=0;b->armour=90;b->shells=90;b->active=1;
  if(g.map.numBases<=i)g.map.numBases=(uint8_t)(i+1);
 }
+static void refuel(void)
+{
+ int i;
+ setup(100,100,101,100);put_base(0,101,100);
+ mapstore_set(102,100,TERRAIN_DEEP_SEA);
+ g.tanks[0].armour=8;g.tanks[0].shells=2;
+ for(i=0;i<1000;i++)game_tick_v3(&g,input);
+ assert(g.bots[0].goal==BG_REFUEL && g.tanks[0].armour==8);
+ for(i=0;i<1500 && g.tanks[0].armour<40;i++)game_tick(&g,input);
+ assert(g.tanks[0].armour==40 && !g.tanks[0].destroyed && (g.tanks[0].x>>8)==101);
+ setup(100,100,102,100);put_base(0,102,100);put_base(1,96,100);
+ g.tanks[0].armour=8;g.tanks[0].shells=2;
+ set_goal(&g.bots[0],BG_REFUEL,0,102,100);g.bots[0].fails=3;
+ think(&g,0,&input[0],0);
+ assert(g.bots[0].goal==BG_REFUEL && g.bots[0].target==1);
+ printf("refuel at coast and alternate base pass\n");
+}
+// Two tanks trying to pass on the same square. Only one gives way.
+static void crossing(void)
+{
+ int t;
+ setup(100,100,105,100);
+ g.numTanks=2;g.tanks[1]=g.tanks[0];g.tanks[1].x=mid(101);g.tanks[1].angle=6144;
+ for(t=0;t<2;t++){
+  Bot *b=&g.bots[t];
+  g.tick=24-t;
+  set_goal(b,BG_BASE,0,t?96:105,100);
+  b->pathX=b->goalX;b->pathY=b->goalY;
+  b->wayN=1;b->way[0][0]=b->goalX;b->way[0][1]=b->goalY;
+  b->lastX=100+t;b->lastY=100;b->stuck=2;
+  navigate(&g,t,&input[t],0);
+  assert(b->mode==BM_ESCAPE && b->fails==(t?3:0));
+ }
+}
 typedef struct Fire { int ticks,entries[2],onHot,maxStay,minArmour,live,heat,deaths,hits,filled,idle,took; } Fire;
 // Runs the bot by bases under pill fire. Counts the times it drives onto
 // each base from more than a square away, the ticks it is on one that pills
@@ -369,4 +403,4 @@ static void save_boat(void)
  mapstore_drop_save();
  printf("save during a boat build at tick %d: resumed game matches\n",at);
 }
-int main(void) {planner();scenarios();under_fire();guarded();save_boat();printf("bot checks pass; GameState %zu, BotSearch %zu, Bot %zu bytes on host\n",sizeof(GameState),sizeof(BotSearch),sizeof(Bot));return 0;}
+int main(void) {planner();refuel();crossing();scenarios();under_fire();guarded();save_boat();printf("bot checks pass; GameState %zu, BotSearch %zu, Bot %zu bytes on host\n",sizeof(GameState),sizeof(BotSearch),sizeof(Bot));return 0;}

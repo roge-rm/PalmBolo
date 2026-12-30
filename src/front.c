@@ -163,6 +163,17 @@ static UInt16 SEC_FRONT Primary(FormType *frm)
 	return 0;
 }
 
+static void SEC_FRONT ButtonFace(FormType *frm, UInt16 index, Boolean primary)
+{
+	if (ScreenNewWin()) UiColour(UIObjectFill, primary ? UI_GOLD : UI_PAPER);
+	else {
+		// Before OS 3.5 the control only clears behind the text.
+		RectangleType r;
+		FrmGetObjectBounds(frm, index, &r);
+		WinEraseRectangle(&r, 0);
+	}
+}
+
 // The OS still draws and tracks each button, including its focus ring.
 static void SEC_FRONT DrawButtons(FormType *frm)
 {
@@ -170,7 +181,7 @@ static void SEC_FRONT DrawButtons(FormType *frm)
 	for (i = 0; i < n; i++) if (FrmGetObjectType(frm, i) == frmControlObj) {
 		ControlType *ctl = FrmGetObjectPtr(frm, i);
 		if (ctl->style == buttonCtl && ctl->attr.usable) {
-			UiColour(UIObjectFill, ctl->id == primary ? UI_GOLD : UI_PAPER);
+			ButtonFace(frm, i, ctl->id == primary);
 			CtlDrawControl(ctl);
 		}
 	}
@@ -254,8 +265,8 @@ static void SEC_FRONT FormDraw(FormType *frm)
 		Fill(0, r.extent.y - 23, 160, 1, UI_EDGE);
 		if (form == NewGameForm && extra >= 50) {
 			Text(AppPrefsGet()->map, 7, 27, 146, UI_INK, UI_PAPER);
-			Section("Game rules", 27 + extra / 2 - 15);
-			Section("Players", 78 + extra / 2 + 10 - 15);
+			Section("Game rules", 27 + front_shift(form, 27, r.extent.y) - 15);
+			Section("Players", 78 + front_shift(form, 78, r.extent.y) - 15);
 		} else if (form == SettingsForm) {
 			Section("Buttons", 86 + gMidShift);
 			Fill(72, r.extent.y - 16, 16, 13, UI_PAPER);
@@ -393,41 +404,19 @@ static MemHandle gTitleRes;     // the picture, locked while the title shows
 
 static void SEC_FRONT TitleLayout(FormType *frm, Boolean haveSave)
 {
-	UInt16 ids[4];
 	RectangleType r;
 	Coord h;
-	UInt16 i, n = 0;
+	UInt16 i, first = haveSave ? TitleResume : TitleNew;
 
 	gTitleHaveSave = haveSave;
-	ids[0] = TitleResume;
-	ids[1] = TitleNew;
-	ids[2] = TitleJoin;
-	ids[3] = TitleSettings;
 	ScreenDisplayRect(&r);
 	h = r.extent.y;
-	for (i = 0; i < 4; i++) {
-		UInt16 idx = FrmGetObjectIndex(frm, ids[i]);
-		Coord x, y;
-
-		if (i == 0 && !haveSave) {
-			FrmHideObject(frm, idx);
-			continue;
-		}
-		if (h < 210) {
-			x = (Coord)(n % 2 ? 82 : 4);
-			y = (Coord)(113 + (n / 2) * 17);
-		} else {
-			x = 27;
-			y = (Coord)(116 + (h - 210) / 2 + n * 21);
-		}
-		{
-			RectangleType bounds;
-			FrmGetObjectBounds(frm, idx, &bounds);
-			bounds.topLeft.x = x; bounds.topLeft.y = y;
-			bounds.extent.x = h < 210 ? 74 : 106;
-			FrmSetObjectBounds(frm, idx, &bounds);
-		}
-		n++;
+	if (!haveSave) FrmHideObject(frm, FrmGetObjectIndex(frm, TitleResume));
+	for (i = first; i <= TitleSettings; i++) {
+		FrontButton b;
+		front_title_button(h, TitleSettings - first + 1, i - first, &b);
+		RctSetRectangle(&r, b.x, b.y, b.w, b.h);
+		FrmSetObjectBounds(frm, FrmGetObjectIndex(frm, i), &r);
 	}
 }
 
@@ -537,8 +526,8 @@ static UInt16 gMapIndex;        // chosen in the list
 static UInt8 *gThumb;
 static Boolean gThumbValid;
 static const UInt8 gThumbRGB[THUMB_COLOURS][3] = {
-	{80,112,120}, {117,149,149}, {166,177,110}, {68,104,61},
-	{239,232,187}, {91,84,71}, {237,200,94}, {30,35,26}
+	{51,102,153}, {102,204,255}, {153,204,102}, {51,102,51},
+	{255,255,204}, {119,119,119}, {255,204,51}, {34,34,34}
 };
 static const UInt8 gThumbGrey[THUMB_COLOURS] = {170,170,255,85,255,0,0,0};
 static const CustomPatternType gSeaPattern = {0x11,0,0,0,0x11,0,0,0};
@@ -546,7 +535,8 @@ static const CustomPatternType gSeaPattern = {0x11,0,0,0,0x11,0,0,0};
 static void SEC_FRONT MapThumbDraw(void)
 {
 	RectangleType r;
-	Coord size, left, x, y, end, sx, sy, ex, ey;
+	MapThumbBox box;
+	Coord size, left, x, y, end, edge[MAP_THUMB_SIZE+1];
 	IndexedColorType colours[THUMB_COLOURS];
 	UInt16 i, value;
 	CustomPatternType oldPattern;
@@ -567,15 +557,15 @@ static void SEC_FRONT MapThumbDraw(void)
 		WinGetPattern(&oldPattern);
 		WinSetPattern(&gSeaPattern);
 	}
-	for (y = 0; y < MAP_THUMB_SIZE; y++) {
-		sy = 26 + y * size / MAP_THUMB_SIZE;
-		ey = 26 + (y + 1) * size / MAP_THUMB_SIZE;
-		for (x = 0; x < MAP_THUMB_SIZE; x = end) {
-			value = gThumb[y * MAP_THUMB_SIZE + x];
-			for (end = x + 1; end < MAP_THUMB_SIZE && gThumb[y * MAP_THUMB_SIZE + end] == value; end++);
-			sx = left + x * size / MAP_THUMB_SIZE;
-			ex = left + end * size / MAP_THUMB_SIZE;
-			RctSetRectangle(&r, sx, sy, ex - sx, ey - sy);
+	map_thumb_bounds(gThumb, &box);
+	for (x = 0; x <= box.size; x++) edge[x] = x * size / box.size;
+	for (y = 0; y < box.size; y++) {
+		const UInt8 *row = gThumb + (box.top + y) * MAP_THUMB_SIZE + box.left;
+		for (x = 0; x < box.size; x = end) {
+			value = row[x];
+			for (end = x + 1; end < box.size && row[end] == value; end++);
+			RctSetRectangle(&r, left + edge[x], 26 + edge[y],
+				edge[end] - edge[x], edge[y+1] - edge[y]);
 			if (stipple && value == THUMB_SEA) {
 				if (ScreenNewWin()) {
 					WinSetForeColor(gUi[UI_INK]);
@@ -802,12 +792,22 @@ static void SEC_FRONT AddressButton(FormType *frm)
 	else FrmHideObject(frm, i);
 }
 
+static UInt16 SEC_FRONT PlayerRow(UInt16 i, UInt16 local, Coord y, Coord height)
+{
+	UInt16 bg = i == local ? UI_GOLD : i % 2 ? UI_PAPER : UI_LIGHT;
+
+	Fill(6, y, 148, height, bg);
+	if (i == local && gUi[UI_GOLD] == gUi[UI_PAPER])
+		Fill(6, y + 1, 2, height - 2, UI_INK);
+	return bg;
+}
+
 // The map, a row for each tank and the status, between the link and the
 // buttons.
 static void SEC_FRONT LobbyDraw(void)
 {
 	RectangleType r;
-	Char name[kNameLen], note[20], line[48];
+	Char name[kNameLen + 2], note[20], line[48];
 	UInt8 i, n;
 	Coord y, rowHeight, status;
 	FontID old = FntSetFont(stdFont);
@@ -827,9 +827,8 @@ static void SEC_FRONT LobbyDraw(void)
 	}
 	n = NetRows();
 	for (i = 0; i < n && i < GAME_MAX_TANKS; i++) {
-		UInt16 bg = i % 2 ? UI_PAPER : UI_LIGHT;
-		NetRow(i, name, note);
-		Fill(6, y, 148, rowHeight, bg);
+		UInt16 bg = PlayerRow(i, NetSlot(), y, rowHeight);
+		NetRow(i, name, 80, note);
 		TankMark(9, y);
 		Text(name, 24, y, 80, UI_INK, bg);
 		Text(note, 106, y, 47, UI_INK, bg);
@@ -881,7 +880,7 @@ static void SEC_FRONT ShowObj(FormType *frm, UInt16 id, Boolean show)
 	UInt16 i = FrmGetObjectIndex(frm, id);
 
 	if (show) {
-		UiColour(UIObjectFill, id == Primary(frm) ? UI_GOLD : UI_PAPER);
+		ButtonFace(frm, i, id == Primary(frm));
 		FrmShowObject(frm, i);
 		UiColour(UIObjectFill, UI_PAPER);
 	} else {
@@ -1170,10 +1169,9 @@ static void SEC_FRONT ResultsDraw(void)
 		const Tank *k = &g->tanks[i];
 		UInt16 bases = 0, pills = 0;
 
-		bg = i == (gResultsNet ? NetSlot() : game_viewer_tank(g)) ? UI_GOLD : i % 2 ? UI_PAPER : UI_LIGHT;
-		Fill(6, y, 148, rowHeight, bg);
-		if (gResultsNet && NetName((UInt8)i)[0]) StrCopy(buf, NetName((UInt8)i));
-		else if (i == game_viewer_tank(g) && !gResultsNet) StrCopy(buf, p->name);
+		bg = PlayerRow(i, gResultsNet ? NetSlot() : game_viewer_tank(g), y, rowHeight);
+		if (gResultsNet) NetRow((UInt8)i, buf, 52, NULL);
+		else if (i == game_viewer_tank(g)) StrCopy(buf, p->name);
 		else StrPrintF(buf, "Bot %d", i);
 		Text(buf, 9, y, 52, UI_INK, bg);
 		for (j = 0; j < g->map.numBases; j++) bases += g->map.bases[j].active && g->map.bases[j].owner == k->player;

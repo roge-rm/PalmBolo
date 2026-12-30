@@ -134,12 +134,20 @@ int main(void) {
  reset(); testWinVersion=4; DeviceDetect(&d); assert(d.winVersion==4 && d.density==144); ScreenInit(&d); assert(ScreenHiRes() && !ScreenSony() && !opens);
  ScreenNative(true); ScreenWinDrawLine(1,2,3,4); assert(!lastSony); ScreenNative(false); ScreenExit();
  reset(); d.winVersion=0; d.sony=false; d.sonyHR=false; ScreenInit(&d); assert(!ScreenHiRes() && !opens); ScreenExit();
- // Same map square, panel boundary and all seven controls at both scales.
+ // Same map square, panel boundary and tool and editor rows at both scales.
  for(i=1;i<=2;i++) {
   int b; gTs=8*i; gW=160*i; gH=110*i; gBarY=140*i; gVx=80*i; gVy=160*i;
   assert(ViewTap(24,32,&mx,&my)==-1 && mx==13 && my==24);
   assert(ViewTap(24,110,&mx,&my)==kTapPanel);
-  for(b=0;b<7;b++)assert(ViewTap((b*160+80)/7,150,&mx,&my)==b);
+  gAction=kToolsClosed;
+  assert(ViewTap(24,150,&mx,&my)==kTapPanel);
+  gAction=0;
+  for(b=0;b<8;b++)assert(ViewTap(b*20+10,150,&mx,&my)==b);
+  gMsgOn=1;
+  assert(ViewTap(24,150,&mx,&my)==kTapPanel);
+  gEdit=1; gEditButtons=5;
+  for(b=0;b<5;b++)assert(ViewTap(b*32+16,150,&mx,&my)==b);
+  gEdit=gMsgOn=0;
   covered=1; assert(ViewTap(24,32,&mx,&my)==kTapPanel); covered=0;
  }
  puts("screen: Sony lifecycle/failure/ownership, OS5 and160 fallbacks, native dispatch, offscreen geometry, fonts, clips, copies and pen mapping pass");

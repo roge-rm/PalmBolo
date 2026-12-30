@@ -19,7 +19,7 @@
 
 enum { BG_NONE, BG_BASE, BG_PILL, BG_REFUEL, BG_TANK, BG_PATROL, BG_MAN };
 enum { BM_NAV, BM_RUN, BM_VEER, BM_ESCAPE };
-enum { BK_BASE = 1, BK_PILL = 2, BK_TANK = 3, BK_MAN = 4 };   // kinds for Bot.skip
+enum { BK_BASE = 1, BK_PILL = 2, BK_TANK = 3, BK_MAN = 4, BK_REFUEL = 5 };   // kinds for Bot.skip
 
 #define NO_TANK         255
 #define NO_BASE         255     // target of a patrol that is not round a base
@@ -1303,7 +1303,8 @@ static int8_t SEC_BOTS own_base(const GameState *s, uint8_t t)
 
 		if (!mb->active || mb->owner == MAP_NEUTRAL || !allied(s, mb->owner, k->player))
 			continue;
-		if (mb->armour < R_BASE_MIN_ARMOUR + R_BASE_ARMOUR_GIVE && mb->shells == 0)
+		if (s->bots[t].skip == ((BK_REFUEL << 5) | i) ||
+		    (mb->armour < R_BASE_MIN_ARMOUR + R_BASE_ARMOUR_GIVE && mb->shells == 0))
 			continue;
 		d = cheb(tx, ty, mb->x, mb->y);
 		if (d < bd) {
@@ -1330,7 +1331,8 @@ static int8_t SEC_BOTS fuel_base(const GameState *s, uint8_t t)
 
 		if (!mb->active || mb->owner == MAP_NEUTRAL || !allied(s, mb->owner, k->player))
 			continue;
-		if (mb->armour < R_BASE_MIN_ARMOUR + R_BASE_ARMOUR_GIVE && mb->shells == 0)
+		if (s->bots[t].skip == ((BK_REFUEL << 5) | i) ||
+		    (mb->armour < R_BASE_MIN_ARMOUR + R_BASE_ARMOUR_GIVE && mb->shells == 0))
 			continue;
 		d = cheb(tx, ty, mb->x, mb->y);
 		if (d >= bd)
@@ -1461,7 +1463,7 @@ static uint8_t SEC_BOTS guards(const Hostile *h, uint8_t x, uint8_t y)
 }
 
 // Own or allied live pills within 6 squares of x, y.
-static uint8_t SEC_BOTS own_guards(const GameState *s, uint8_t player, uint8_t x, uint8_t y)
+static uint8_t SEC_BUILDER own_guards(const GameState *s, uint8_t player, uint8_t x, uint8_t y)
 {
 	uint8_t i, n = 0;
 
@@ -1477,7 +1479,7 @@ static uint8_t SEC_BOTS own_guards(const GameState *s, uint8_t player, uint8_t x
 
 // The own base to put a carried pill by: near, with few own pills round
 // it. -1 if none.
-static int8_t SEC_BOTS guard_base(const GameState *s, uint8_t t)
+static int8_t SEC_BUILDER guard_base(const GameState *s, uint8_t t)
 {
 	const Tank *k = &s->tanks[t];
 	uint8_t i, tx = (uint8_t)(k->x >> 8), ty = (uint8_t)(k->y >> 8);
@@ -1558,7 +1560,7 @@ static uint8_t SEC_BOTS line_open(uint16_t x0, uint16_t y0, uint16_t x, uint16_t
 
 // The builder can walk the line from the tank to the middle of square x, y:
 // no wall, water or live pill on it before that square.
-static uint8_t SEC_BOTS man_line(const GameState *s, const Tank *k, uint8_t x, uint8_t y)
+static uint8_t SEC_BUILDER man_line(const GameState *s, const Tank *k, uint8_t x, uint8_t y)
 {
 	uint16_t ex = mid(x), ey = mid(y);
 	int16_t dx = (int16_t)(ex - k->x), dy = (int16_t)(ey - k->y);
@@ -1695,7 +1697,7 @@ static uint8_t SEC_BOTS run_north(uint16_t aim)
 
 // The nearest base or pill worth taking, scored by distance with a bonus
 // for neutral bases and dead pills; if pills guard it those come first.
-static void SEC_BOTS choose(GameState *s, uint8_t t)
+static void SEC_BOTS choose(GameState *s, uint8_t t, uint8_t legacy)
 {
 	const Tank *k = &s->tanks[t];
 	Bot *b = &s->bots[t];
@@ -1763,10 +1765,12 @@ static void SEC_BOTS choose(GameState *s, uint8_t t)
 			b->skip = (uint8_t)((BK_PILL << 5) | idx);
 			b->skipTime = 250;
 			b->goal = BG_NONE;
+			if (legacy)
+				return;
+		} else {
+			set_goal(b, kind == BK_BASE ? BG_BASE : BG_PILL, idx, gx, gy);
 			return;
 		}
-		set_goal(b, kind == BK_BASE ? BG_BASE : BG_PILL, idx, gx, gy);
-		return;
 	}
 	// Nothing to take: out of reach of any pill firing on it, then round
 	// the bases. From a safe square it leaves a spot under fire alone.
@@ -1791,7 +1795,7 @@ static void SEC_BOTS choose(GameState *s, uint8_t t)
 
 // Somewhere near x, y (2 or 3 squares off) on open land with nothing on
 // it or around it, for a pill or a mine. 0 if the square picked isn't.
-static uint8_t SEC_BOTS spot_near(GameState *s, uint8_t t, uint8_t x, uint8_t y, uint8_t *ox, uint8_t *oy)
+static uint8_t SEC_BUILDER spot_near(GameState *s, uint8_t t, uint8_t x, uint8_t y, uint8_t *ox, uint8_t *oy)
 {
 	const Tank *k = &s->tanks[t];
 	uint8_t sx = (uint8_t)(x + rnd(s, 7) - 3), sy = (uint8_t)(y + rnd(s, 7) - 3), ter, i;
@@ -1817,7 +1821,7 @@ static uint8_t SEC_BOTS spot_near(GameState *s, uint8_t t, uint8_t x, uint8_t y,
 
 // Builder orders when the man is in the tank: put a carried pill down by
 // an own base, mend an own pill, cut trees, lay a mine by an own base.
-static void SEC_BOTS use_builder(GameState *s, uint8_t t, GameInput *in)
+static void SEC_BUILDER use_builder(GameState *s, uint8_t t, GameInput *in)
 {
 	const Tank *k = &s->tanks[t];
 	Bot *b = &s->bots[t];
@@ -1904,7 +1908,7 @@ order:
 // The builder is on his way back but blocked, or far off: the tank goes to
 // get him, unless it is about to take what it is after. Once it has set
 // out it keeps on until he is in.
-static uint8_t SEC_BOTS man_lost(const GameState *s, uint8_t t)
+static uint8_t SEC_BUILDER man_lost(const GameState *s, uint8_t t)
 {
 	const Builder *m = &s->men[t];
 	const Tank *k = &s->tanks[t];
@@ -1923,7 +1927,7 @@ static uint8_t SEC_BOTS man_lost(const GameState *s, uint8_t t)
 	return m->obstructed || cheb(tx, ty, (uint8_t)(m->x >> 8), (uint8_t)(m->y >> 8)) > 6;
 }
 
-static void SEC_BOTS think(GameState *s, uint8_t t, GameInput *in)
+static void SEC_BOTS think(GameState *s, uint8_t t, GameInput *in, uint8_t legacy)
 {
 	const Tank *k = &s->tanks[t];
 	Bot *b = &s->bots[t];
@@ -1943,14 +1947,22 @@ static void SEC_BOTS think(GameState *s, uint8_t t, GameInput *in)
 		return;
 	if (b->fails >= 3) {
 		// Can't get there: leave it a while.
-		if (b->goal == BG_BASE || b->goal == BG_PILL || b->goal == BG_TANK || b->goal == BG_MAN) {
+		if (b->goal == BG_BASE || b->goal == BG_PILL || b->goal == BG_TANK || b->goal == BG_MAN ||
+		    (!legacy && b->goal == BG_REFUEL && !b->wayN &&
+		     ((k->x >> 8) != b->goalX || (k->y >> 8) != b->goalY))) {
 			b->skip = (uint8_t)(((b->goal == BG_BASE ? BK_BASE : b->goal == BG_PILL ? BK_PILL :
-				b->goal == BG_TANK ? BK_TANK : BK_MAN) << 5) | b->target);
+				b->goal == BG_TANK ? BK_TANK : b->goal == BG_MAN ? BK_MAN : BK_REFUEL) << 5) | b->target);
 			b->skipTime = 250;
 		}
 		b->goal = BG_NONE;
 		b->boatTask = 0;
 		b->fails = 0;
+	}
+	// A tank waiting at a river needs its builder back before it can bridge it.
+	if (!legacy && !k->boat && (b->goal == BG_MAN ||
+	    (b->goal == BG_REFUEL && b->wayN && !b->tsp)) && man_lost(s, t)) {
+		set_goal(b, BG_MAN, 0, (uint8_t)(s->men[t].x >> 8), (uint8_t)(s->men[t].y >> 8));
+		return;
 	}
 	if (b->goal == BG_REFUEL) {
 		const MapBase *mb = &s->map.bases[b->target];
@@ -2007,7 +2019,7 @@ static void SEC_BOTS think(GameState *s, uint8_t t, GameInput *in)
 			if (!(b->goal == BG_PATROL && b->target == (uint8_t)base) &&
 			    cheb((uint8_t)(k->x >> 8), (uint8_t)(k->y >> 8), mb->x, mb->y) > 3)
 				set_goal(b, BG_PATROL, (uint8_t)base, mb->x, mb->y);
-			if (b->goal == BG_PATROL && b->target == (uint8_t)base)
+			if (b->goal == BG_PATROL && b->target == (uint8_t)base && (legacy || goal_ok(s, t)))
 				return;
 		}
 	}
@@ -2038,7 +2050,7 @@ static void SEC_BOTS think(GameState *s, uint8_t t, GameInput *in)
 			return;
 		}
 	}
-	choose(s, t);
+	choose(s, t, legacy);
 }
 
 // ---- driving ----
@@ -2368,7 +2380,7 @@ static inline uint8_t SEC_BOTS count_down(Bot *b)
 	return b->modeTime;
 }
 
-static void SEC_BOTS navigate(GameState *s, uint8_t t, GameInput *in)
+static void SEC_BOTS navigate(GameState *s, uint8_t t, GameInput *in, uint8_t legacy)
 {
 	const Tank *k = &s->tanks[t];
 	Bot *b = &s->bots[t];
@@ -2446,6 +2458,11 @@ static void SEC_BOTS navigate(GameState *s, uint8_t t, GameInput *in)
 		py = b->goalY;
 		tsp = b->boatTask ? 0 : 12;
 	}
+	// Brake before the last waypoint at a coastal base. At road speed
+	// the tank needs two full squares to stop, even before a collision.
+	if (!legacy && !k->boat && b->goal == BG_BASE && gd <= 4 && tsp > 24 &&
+	    !cost(s, b->goalX, b->goalY, 0))
+		tsp = 24;
 	// Slow for the last squares, less so onto a base pills fire on, where
 	// each hit would knock a crawling tank back.
 	if (tsp && gd <= 2 && px == b->goalX && py == b->goalY)
@@ -2498,7 +2515,15 @@ static void SEC_BOTS navigate(GameState *s, uint8_t t, GameInput *in)
 	if (tsp) {
 		int8_t pill = g_pill_at(s, px, py), base = g_base_at(s, px, py);
 
-		if (!step_cost(s, px, py, k->boat, !k->boat && !cost(s, tx, ty, 0)) ||
+		// The planner leaves a square clear of deep sea. Allow the last
+		// step straight onto a base at low speed.
+		uint8_t approach = !legacy && !k->boat && !b->boatTask &&
+			gd == 1 && (tx == px || ty == py) && base == b->target &&
+			!water(terrain(px, py)) && !is_wall(terrain(px, py)) &&
+			((b->goal == BG_REFUEL && tsp <= 12 && allied(s, s->map.bases[b->target].owner, k->player)) ||
+			 (b->goal == BG_BASE && tsp <= 20 && s->map.bases[b->target].owner == MAP_NEUTRAL));
+
+		if ((!approach && !step_cost(s, px, py, k->boat, !k->boat && !cost(s, tx, ty, 0))) ||
 		    (pill >= 0 && s->map.pills[pill].armour > 0) ||
 		    (base >= 0 && bases_cant_drive(s, (uint8_t)base, k->player))) {
 			b->wayN = 0;
@@ -2519,6 +2544,22 @@ static void SEC_BOTS navigate(GameState *s, uint8_t t, GameInput *in)
 			b->stuck = 0;
 			b->mode = BM_ESCAPE;
 			b->modeTime = 40;
+			// If two tanks jam a narrow crossing, the higher slot
+			// gives way and tries another base.
+			if (!legacy && !k->boat && b->goal == BG_BASE) {
+				uint8_t i;
+
+				for (i = 0; i < t; i++) {
+					const Tank *o = &s->tanks[i];
+
+					if (!o->destroyed && !o->deathWait &&
+					    wdist(k->x, k->y, o->x, o->y) <= R_TANK_COLLIDE) {
+						b->fails = 3;
+						b->think = 0;
+						break;
+					}
+				}
+			}
 			b->veer = (uint8_t)((k->angle >> 8) + 12 + rnd(s, 9));
 			b->wayN = 0;
 			b->boatTask = 0;
@@ -2552,7 +2593,7 @@ static void SEC_BOTS start_veer(GameState *s, Bot *b, uint16_t aim)
 
 // A run at the live pill of its goal: in at full speed firing, then away
 // across the run until out of its reach, then back to a stage.
-static void SEC_BOTS pill_attack(GameState *s, uint8_t t, GameInput *in)
+static void SEC_BOTS pill_attack(GameState *s, uint8_t t, GameInput *in, uint8_t legacy)
 {
 	const Tank *k = &s->tanks[t];
 	Bot *b = &s->bots[t];
@@ -2591,14 +2632,14 @@ static void SEC_BOTS pill_attack(GameState *s, uint8_t t, GameInput *in)
 			set_goal(b, BG_PILL, b->target, gx, gy);
 		else
 			b->goal = BG_NONE;
-		navigate(s, t, in);
+		navigate(s, t, in, legacy);
 		return;
 	}
 	b->steerBits |= SB_TIME;
 	steer(k, b, (uint16_t)((uint16_t)b->veer << 8), FULL_SPEED, 64, 1, in);
 }
 
-static void SEC_BOTS drive(GameState *s, uint8_t t, GameInput *in)
+static void SEC_BOTS drive(GameState *s, uint8_t t, GameInput *in, uint8_t legacy)
 {
 	const Tank *k = &s->tanks[t];
 	Bot *b = &s->bots[t];
@@ -2664,7 +2705,7 @@ static void SEC_BOTS drive(GameState *s, uint8_t t, GameInput *in)
 	if (b->goal == BG_MAN && s->men[t].inTank)
 		b->think = 0;
 	if (!b->think) {
-		think(s, t, in);
+		think(s, t, in, legacy);
 		b->think = (uint8_t)(level_think(b->level) + 1);
 	}
 	if (b->goal == BG_PILL && s->map.pills[b->target].armour == 0 &&
@@ -2683,7 +2724,7 @@ static void SEC_BOTS drive(GameState *s, uint8_t t, GameInput *in)
 		if (b->mode == BM_RUN || b->mode == BM_VEER ||
 		    (cheb((uint8_t)(k->x >> 8), (uint8_t)(k->y >> 8), b->goalX, b->goalY) <= 1 &&
 		     (b->goalX != p->x || b->goalY != p->y) && run_ok(s, t))) {
-			pill_attack(s, t, in);
+			pill_attack(s, t, in, legacy);
 			return;
 		}
 	} else if (b->mode == BM_RUN || b->mode == BM_VEER) {
@@ -2697,14 +2738,14 @@ static void SEC_BOTS drive(GameState *s, uint8_t t, GameInput *in)
 	}
 	sight(b, range);
 	if (what == AIM_NONE || !b->clear) {
-		navigate(s, t, in);
+		navigate(s, t, in, legacy);
 		return;
 	}
 	aim = (uint16_t)((util_angle(k->x, k->y, ax, ay) + (int8_t)b->aimErr * 4) & (ANGLE_MAX - 1));
 	// Not stood still by the sea, where a shell's knock could push it in:
 	// it goes on its way, shooting when it faces the target.
 	if (!k->boat && !cost(s, (uint8_t)(k->x >> 8), (uint8_t)(k->y >> 8), 0)) {
-		navigate(s, t, in);
+		navigate(s, t, in, legacy);
 		shoot(s, t, aim, range, in);
 		return;
 	}
@@ -2713,7 +2754,7 @@ static void SEC_BOTS drive(GameState *s, uint8_t t, GameInput *in)
 		// On a boat one hit sinks it: it goes on its way, shooting when
 		// it faces the foe.
 		if (k->boat) {
-			navigate(s, t, in);
+			navigate(s, t, in, legacy);
 			shoot(s, t, aim, range, in);
 			break;
 		}
@@ -2726,9 +2767,9 @@ static void SEC_BOTS drive(GameState *s, uint8_t t, GameInput *in)
 		// In reach of the pill on the way to a stage: runs in from here if
 		// that isn't along the north-south line and there is room.
 		if (!run_north(aim) && run_ok(s, t) && range > PILL_VEER_RANGE + 512)
-			pill_attack(s, t, in);
+			pill_attack(s, t, in, legacy);
 		else
-			navigate(s, t, in);
+			navigate(s, t, in, legacy);
 		break;
 	default:
 		steer(k, b, aim, 0, 8, 0, in);
@@ -2756,7 +2797,7 @@ void SEC_BOTS bot_reset(GameState *s, uint8_t t, uint8_t level)
 		s->search.who = 0;
 }
 
-void SEC_BOTS bots_tick(GameState *s, const GameInput *in, GameInput *out)
+void SEC_BOTS bots_tick(GameState *s, const GameInput *in, GameInput *out, uint8_t legacy)
 {
 	BotSearch *q = &s->search;
 	uint8_t i;
@@ -2764,7 +2805,7 @@ void SEC_BOTS bots_tick(GameState *s, const GameInput *in, GameInput *out)
 	for (i = 0; i < s->numTanks; i++) {
 		out[i] = in[i];
 		if (s->botMask & (1 << i)) {
-			drive(s, i, &out[i]);
+			drive(s, i, &out[i], legacy);
 		}
 	}
 	// The search serves the bots that want a path in turn.

@@ -196,22 +196,24 @@ Boolean SEC_COLD ViewOpen(const DeviceInfo *d, const struct GameState *game);
 void SEC_COLD ViewClose(void);
 void SEC_COLD ViewResized(void);
 void SEC_UI ViewFrame(Boolean full, Boolean ticked);
-// A line shown in place of the button row until cleared with NULL.
+// A line shown in place of the gauges or tools until cleared with NULL.
 void SEC_UI ViewMessage(const Char *msg);
 Boolean SEC_UI ViewSetInputArea(Boolean closed);
 void SEC_UI ViewPins(Boolean on);
 void SEC_UI ViewFormInputArea(Boolean closed);
 void SEC_UI ViewDialogInputArea(FormType *frm);
 void SEC_UI ViewInputTrigger(void);
-// The builder action shown chosen in the button row (0 tree to 4 mine).
+// The tool row replaces the gauges until the player chooses or cancels.
+#define kToolsClosed 0xFF
 void SEC_UI ViewSetAction(UInt8 action);
+Boolean SEC_UI ViewHasMessage(void);
 // Draws an icon cell of the art (a whole cell, no mask) at x, y.
 void SEC_UI ViewIcon(UInt16 cell, Coord x, Coord y);
-// A tap at x, y (standard coordinates): the button number 0-6 when it is
-// on the button row (0-4 the actions, 5 gunsight nearer, 6 further),
+// A tap at x, y (standard coordinates): the button number 0-7 when it is
+// on the tool row (0-4 the actions, 5 gunsight nearer, 6 further, 7 map),
 // kTapPanel on the status panel (or on the overview when it covers the
 // view), else -1 with the map square in mx, my.
-#define kTapPanel 7
+#define kTapPanel 8
 Int16 SEC_UI ViewTap(Coord x, Coord y, UInt8 *mx, UInt8 *my);
 // The map editor's view: the map, pills, bases and starts with no tank,
 // sprites or panel, and the editor's own button row. ViewEditOpen is
@@ -267,6 +269,7 @@ Boolean SEC_UI PanelCovers(void);
 // The colour of the panel and the button bar.
 IndexedColorType SEC_UI PanelBg(void);
 Boolean SEC_UI PanelToggle(void);
+void SEC_UI PanelNotice(const Char *msg);
 void SEC_UI PanelDraw(Boolean force, Coord py, Int32 vx, Int32 vy, Coord vw, Coord vh, Coord ts);
 
 // The view composed offscreen (compose.c), OS 3.5 and later. CompFit makes

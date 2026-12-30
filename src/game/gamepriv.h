@@ -132,7 +132,7 @@ uint8_t SEC_BUILDER lgm_building_at(const GameState *s, uint8_t x, uint8_t y);
 
 // bot.c: in has the players' keys for every tank, out gets them with the
 // bots' tanks filled in.
-void SEC_BOTS bots_tick(GameState *s, const GameInput *in, GameInput *out);
+void SEC_BOTS bots_tick(GameState *s, const GameInput *in, GameInput *out, uint8_t legacy);
 // Starts tank t's bot afresh at level (BOT_OFF to stop it).
 void SEC_BOTS bot_reset(GameState *s, uint8_t t, uint8_t level);
 

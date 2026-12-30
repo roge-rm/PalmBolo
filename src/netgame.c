@@ -151,14 +151,14 @@ Boolean NetJoin(UInt8 kind, GameState *g)
 // The tanks: players, then as many bots as fit.
 static UInt8 SEC_NET Players(void)
 {
-	if (gLs.state >= LS_STARTING && (gLs.host || gLs.gotStart))
+	if (gLs.gotStart || (gLs.host && gLs.state >= LS_STARTING))
 		return gLs.start.numPlayers;
 	return Bits(gLs.seated);
 }
 
 static UInt8 SEC_NET Bots(UInt8 players)
 {
-	UInt8 b = gLs.state >= LS_STARTING && (gLs.host || gLs.gotStart) ? gLs.start.numBots : gLs.lobbyBots;
+	UInt8 b = gLs.gotStart || (gLs.host && gLs.state >= LS_STARTING) ? gLs.start.numBots : gLs.lobbyBots;
 
 	return players + b > GAME_MAX_TANKS ? (UInt8)(GAME_MAX_TANKS - players) : b;
 }
@@ -529,15 +529,36 @@ static UInt8 SEC_NET Pct(UInt16 have)
 	return (UInt8)(gLs.start.mapLen ? (UInt32)have * 100 / gLs.start.mapLen : 100);
 }
 
-void NetRow(UInt8 i, Char *name, Char *note)
+void NetRow(UInt8 i, Char *name, Coord width, Char *note)
 {
-	UInt8 p = Players(), n = (UInt8)(p + Bots(p));
+	// NetEnd leaves the final roster and slot in place for the results.
+	UInt8 p = gPhase == NET_OFF ? gLs.start.numPlayers : Players();
+	UInt8 j, n;
 
+	if (i >= p)
+		StrPrintF(name, "Bot %u", (UInt16)(i - p + 1));
+	else if (!NetName(i)[0])
+		StrPrintF(name, "Player %u", (UInt16)(i + 1));
+	else {
+		StrCopy(name, NetName(i));
+		for (j = 0; j < p; j++) {
+			if (i != j && !StrCompare(name, NetName(j))) {
+				Char suffix[3] = " 1";
+				UInt16 len = StrLen(name);
+				Boolean fit;
+
+				suffix[1] += i;
+				width -= FntCharsWidth(suffix, 2);
+				FntCharsInWidth(name, &width, &len, &fit);
+				StrCopy(name + len, suffix);
+				break;
+			}
+		}
+	}
+
+	if (!note) return;
+	n = (UInt8)(p + Bots(p));
 	note[0] = 0;
-	if (i < p)
-		StrCopy(name, gLs.start.names[i]);
-	else
-		StrCopy(name, "Bot");
 	if (gLs.host && gLs.state == LS_STARTING && i > 0 && i < p && !((gLs.ready >> i) & 1)) {
 		if ((gLs.fetching >> i) & 1)
 			StrPrintF(note, "Map %u%%", (UInt16)Pct(gLs.mapAck[i]));

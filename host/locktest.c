@@ -458,6 +458,44 @@ static int run(const Scenario *sc, const uint8_t *ev, uint32_t len, uint32_t see
 	return gLsFails != fails;
 }
 
+static void refuel_rules(void)
+{
+	Link h, old, current;
+	Lockstep *host = &gDev[0].ls, *guest = &gDev[1].ls;
+	LsStart start = {0};
+	const uint8_t hello[] = {1, LS_VERSION, 'A'}, leave[] = {10, 1};
+	const char *map = "1234567890123456789012345678901";
+
+	for (int mixed = 0; mixed < 2; mixed++) {
+		loop_reset(1, 0, 0, 0, 0);
+		link_open(&h, LINK_LOOP, LINK_ROLE_HOST);
+		link_open(&old, LINK_LOOP, LINK_ROLE_JOIN);
+		link_open(&current, LINK_LOOP, LINK_ROLE_JOIN);
+		ls_host_open(host, &h, "host");
+		ls_host_lobby(host, map, 1, 0, NULL, NULL);
+		ls_join_open(guest, &current, "A");
+		link_send(&old, 0, hello, sizeof(hello));
+		ls_poll(host, 500);
+		ls_poll(guest, 500);
+		ls_poll(host, 501);
+		// A repeat without the terminator must not downgrade a seat.
+		link_send(&current, 0, hello, sizeof(hello));
+		link_send(&old, 0, leave, sizeof(leave));
+		ls_poll(host, 502);
+		LCHECK(host->seated == 3 && host->refuelCap[1], "seat promotion lost bot support");
+		if (mixed) {
+			link_send(&old, 0, hello, sizeof(hello));
+			ls_poll(host, 503);
+			LCHECK(host->seated == 7 && !host->refuelCap[2], "reused seat inherited bot support");
+		}
+		ls_host_start(host, &start);
+		ls_poll(host, 504);
+		ls_poll(guest, 504);
+		LCHECK(guest->gotStart && !strcmp(guest->mapName, map), "START lost map name");
+		LCHECK(host->refuelFix == !mixed && guest->refuelFix == !mixed, "bot rules disagree");
+	}
+}
+
 // Rejected frames leave the queued input, checksum and control state intact.
 static void backpressure_state(void)
 {
@@ -680,6 +718,8 @@ int lockstep_tests(const uint8_t *ev, uint32_t len, int seeds, uint32_t ticks)
 	uint32_t k, r;
 
 	gLsFails = 0;
+	if (!getenv("LOCK_ONLY") || strcmp(getenv("LOCK_ONLY"), "refuel") == 0)
+		refuel_rules();
 	if (!getenv("LOCK_ONLY") || strcmp(getenv("LOCK_ONLY"), "backpressure") == 0)
 		backpressure_state();
 	{

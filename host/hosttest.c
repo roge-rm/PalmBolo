@@ -1189,7 +1189,7 @@ static void bot_soak(const uint8_t *ev, uint32_t len, int games, int ticks)
 
 				printf("  t%d %u,%u b%u arm %u sh %u spd %d ang %u goal %u tgt %u (pa %u) at %u,%u mode %u w%u fails %u\n",
 					i, k->x >> 8, k->y >> 8, k->boat, k->armour, k->shells, k->speed, k->angle >> 8, b->goal, b->target,
-					b->goal == 2 ? g.map.pills[b->target].armour : 0, b->goalX, b->goalY, b->mode, b->wayN, k->numCarry); if (b->wayN) printf("     way %u,%u %u,%u x %u y %u search %u\n", b->way[0][0], b->way[0][1], b->way[1][0], b->way[1][1], k->x & 255, k->y & 255, g.search.who);
+					b->goal == 2 ? g.map.pills[b->target].armour : 0, b->goalX, b->goalY, b->mode, b->wayN, b->fails); if (b->wayN) printf("     way %u,%u %u,%u x %u y %u search %u\n", b->way[0][0], b->way[0][1], b->way[1][0], b->way[1][1], k->x & 255, k->y & 255, g.search.who);
 			}
 			bot_tick(&g, &st);
 		}

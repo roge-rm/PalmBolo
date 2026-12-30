@@ -1,0 +1,8 @@
+LIBRARY WINSOCK
+EXPORTS
+    bind @6 NONAME
+    closesocket @7 NONAME
+    ioctlsocket @19 NONAME
+    recvfrom @24 NONAME
+    sendto @27 NONAME
+    socket @30 NONAME

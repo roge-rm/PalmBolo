@@ -192,3 +192,13 @@ editor-test: build/editortest
 build/editortest: host/editortest.c src/game/mapedit.c src/game/mapwrite.c $(HOSTSRC) src/game/*.h | $(BUILD)
 	gcc -Wall -Wextra -O2 -fsanitize=address,undefined host/editortest.c src/game/mapedit.c src/game/mapwrite.c $(HOSTSRC) -lm -o $@
 .PHONY: editor-test
+
+.PHONY: hpc-arm hpc-sh3 winmobile-arm
+hpc-arm hpc-sh3 winmobile-arm: build/art/art.h build/art/ce_art.h build/art/everard.h
+	$(MAKE) -f tools/ce.mk TARGET=$@
+
+build/art/ce_art.h: tools/ce_art.py $(ARTSRC) | build/art/art.h
+	python3 tools/ce_art.py > $@.tmp && mv $@.tmp $@
+
+build/art/everard.h: res/everard.map | build/art/art.h
+	python3 -c 'print(",".join(map(str,open("$<","rb").read())))' > $@

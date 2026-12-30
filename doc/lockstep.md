@@ -75,7 +75,7 @@ Byte 0 is the type. Numbers are big-endian. Turns are sent as their low 16 bits 
 
 | Type | Name | From | Bytes after the type |
 |---|---|---|---|
-| 1 | HELLO | joiner | version (1), name (up to 15 bytes, no 0) |
+| 1 | HELLO | joiner | version (1), name (up to 15 bytes), optional zero byte |
 | 2 | START | host | see below |
 | 3 | NAME | host | slot (plus 0x80 for a START name), name (up to 15 bytes) |
 | 4 | READY | joiner | slot |
@@ -89,7 +89,11 @@ Byte 0 is the type. Numbers are big-endian. Turns are sent as their low 16 bits 
 | 17 | MAPDATA | host | offset (2), up to 61 bytes of the map |
 | 18 | SEATS | host | your slot, seated slots, bots, teams, the map's name (up to 31 bytes) |
 
-START, 30 bytes and the map's name: type, version, your slot, players, seed (4), map checksum (4), map length (2), game type, hidden mines, time limit (minutes), bots, bot level, delay, checksum interval (turns), drop time (seconds), 8 bytes of allies (bit n of byte t: tank t's player is allied to player n), then the map's name (up to 31 bytes, no 0).
+START, 30 bytes and the map's name: type, version, your slot, players, seed (4), map checksum (4), map length (2), game type, hidden mines, time limit (minutes), bots, bot level, delay, checksum interval (turns), drop time (seconds), 8 bytes of allies (bit n of byte t: tank t's player is allied to player n), then the map's name (up to 31 bytes) and an optional zero byte.
+
+From 0.13.0, a joiner ends HELLO with a zero byte to say it can run the updated bot rules for refuelling, blocked routes and builder recovery. If every seat has sent that byte when the game starts, the host ends START with a zero byte too. Otherwise the whole match uses the original version 3 rules, even if the older player leaves. An older host always sends the original START.
+
+An older UDP host accepts HELLO frames up to 17 bytes. With a 15-byte name the joiner alternates between 18 and 17 bytes until it sees SEATS, always sending the whole name. A host remembers support once it sees the longer HELLO. If only the shorter one arrives before START, the match uses the original rules.
 
 INPUT: type, slot, next turn wanted (2), first turn (2), count byte, inputs, then a checksum if bit 7 of the count byte is set. The next turn wanted is the first turn the joiner doesn't have; it acknowledges every turn before it.
 

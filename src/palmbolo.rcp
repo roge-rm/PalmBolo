@@ -178,6 +178,7 @@ BEGIN
   PULLDOWN "Game"
   BEGIN
     MENUITEM "Title" ID MainMenuTitle
+    MENUITEM "Tools" ID MainMenuTools
     MENUITEM "About PalmBolo" ID MainMenuAbout
     MENUITEM "Quit" ID MainMenuQuit
   END

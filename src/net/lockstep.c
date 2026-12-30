@@ -249,6 +249,10 @@ void ls_host_start(Lockstep *ls, const LsStart *start)
 	net_copy(&ls->start, start, sizeof(*start));
 	net_copy(ls->start.names, names, sizeof(names));
 	ls->start.numPlayers = bits(ls->seated);
+	ls->refuelFix = 1;
+	for (i = 1; i < ls->start.numPlayers; i++)
+		if (!ls->refuelCap[i])
+			ls->refuelFix = 0;
 	if (ls->start.delay < 1)
 		ls->start.delay = 1;
 	if (ls->start.delay > LS_MAX_DELAY)
@@ -397,9 +401,9 @@ static void SEC_NET local_sum(Lockstep *ls, uint32_t tick, uint32_t val)
 
 uint8_t ls_ready(Lockstep *ls)
 {
-	uint8_t e, ok;
+	uint8_t e = ls->state == LS_PLAYING ? entry(ls, ls->turn) : 255;
+	uint8_t ok = e != 255 && ls->done[e];
 
-	ok = ls->state == LS_PLAYING && (e = entry(ls, ls->turn)) != 255 && ls->done[e];
 	if (ok) {
 		ls->stalled = 0;
 	} else if (!ls->stalled) {
@@ -433,7 +437,10 @@ void ls_tick(Lockstep *ls, GameState *g, const GameInput *local)
 			}
 		}
 	}
-	game_tick(g, all);
+	if (ls->refuelFix)
+		game_tick(g, all);
+	else
+		game_tick_v3(g, all);
 
 	// This player's keys, for the turn the delay ahead. The last builder
 	// order in a turn wins.
@@ -564,10 +571,14 @@ static uint8_t SEC_NET send_stop(Lockstep *ls, uint8_t node, uint8_t why)
 static void SEC_NET got_hello(Lockstep *ls, uint8_t node, const uint8_t *b, uint8_t len)
 {
 	uint8_t s, i;
+	// Older v3 peers end the frame with the last character of the name.
+	uint8_t cap = len >= 3 && len <= 2 + LS_NAME && b[len - 1] == 0;
 	char name[LS_NAME];
 
 	s = slot_of(ls, node);
 	if (s != 255) {
+		if (ls->state == LS_LOBBY && cap && b[1] == LS_VERSION)
+			ls->refuelCap[s] = 1;
 		ls->heard[s] = ls->now;
 		return;
 	}
@@ -587,6 +598,7 @@ static void SEC_NET got_hello(Lockstep *ls, uint8_t node, const uint8_t *b, uint
 	set_name(ls->start.names[s], name);
 	ls->seated = (uint8_t)(ls->seated | (1 << s));
 	ls->node[s] = node;
+	ls->refuelCap[s] = cap;
 	ls->heard[s] = ls->now;
 	ls->pingAt[s] = ls->now;
 	ls->rtt[s] = 0;
@@ -602,6 +614,7 @@ static void SEC_NET unseat(Lockstep *ls, uint8_t s)
 
 	for (i = s; i + 1 < LS_SLOTS; i++) {
 		ls->node[i] = ls->node[i + 1];
+		ls->refuelCap[i] = ls->refuelCap[i + 1];
 		ls->heard[i] = ls->heard[i + 1];
 		ls->pingAt[i] = ls->pingAt[i + 1];
 		ls->rtt[i] = ls->rtt[i + 1];
@@ -657,6 +670,7 @@ static void SEC_NET got_start(Lockstep *ls, const uint8_t *b, uint8_t len)
 		return;
 	}
 	// The map's name follows, for a joiner that missed SEATS.
+	ls->refuelFix = len > START_LEN && b[len - 1] == 0;
 	if (len > START_LEN) {
 		for (i = 0; i < LS_MAPNAME - 1 && START_LEN + i < len; i++)
 			ls->mapName[i] = (char)b[START_LEN + i];
@@ -916,7 +930,8 @@ static uint8_t SEC_NET send_chunk(Lockstep *ls, uint8_t s, uint16_t off)
 // round trip.
 static void SEC_NET got_mapget(Lockstep *ls, uint8_t s, const uint8_t *b, uint8_t len)
 {
-	uint16_t have, off;
+	uint16_t have, wait;
+	uint32_t off;
 
 	if (len < 3 || ls->state != LS_STARTING || ((ls->ready >> s) & 1) || !ls->mapGet)
 		return;
@@ -933,16 +948,20 @@ static void SEC_NET got_mapget(Lockstep *ls, uint8_t s, const uint8_t *b, uint8_
 		ls->mapAck[s] = ls->mapSent[s] = 0;
 		ls->mapAckAt[s] = ls->now;
 	}
+	if (have < ls->mapAck[s])
+		return;
 	if (have > ls->mapAck[s]) {
 		ls->mapAck[s] = have;
 		ls->mapAckAt[s] = ls->now;
 	}
 	if (ls->mapSent[s] < ls->mapAck[s])
 		ls->mapSent[s] = ls->mapAck[s];
-	if (len >= 4 && b[3] && ls->now - ls->mapFast[s] >= (ls->rtt[s] > 60 ? ls->rtt[s] : 60)) {
-		for (off = have; off < ls->mapSent[s]; off = (uint16_t)(off + LS_CHUNK))
-			if (!((b[3] >> (off / LS_CHUNK % LS_MAP_WIN)) & 1)) {
-				if (!send_chunk(ls, s, off))
+	wait = ls->rtt[s] > 60 ? ls->rtt[s] : 60;
+	if (len >= 4 && b[3] && ls->now - ls->mapFast[s] >= wait) {
+		// The step past a short final chunk can exceed 65535.
+		for (off = have; off < ls->mapSent[s]; off += LS_CHUNK)
+			if (!((b[3] >> ((uint16_t)off / LS_CHUNK % LS_MAP_WIN)) & 1)) {
+				if (!send_chunk(ls, s, (uint16_t)off))
 					break;
 				ls->mapFast[s] = ls->now;
 			}
@@ -1230,6 +1249,8 @@ static void SEC_NET send_start(Lockstep *ls, uint8_t s)
 		b[22 + i] = st->allies[i];
 	for (j = 0; j < LS_MAPNAME - 1 && ls->mapName[j]; j++)
 		b[START_LEN + j] = (uint8_t)ls->mapName[j];
+	if (ls->refuelFix)
+		b[START_LEN + j++] = 0;
 	if (!ls->setupNext[s]) {
 		if (!send(ls, s, b, (uint8_t)(START_LEN + j)))
 			return;
@@ -1412,7 +1433,12 @@ void ls_poll(Lockstep *ls, uint32_t now)
 			b[1] = LS_VERSION;
 			for (j = 0; j < LS_NAME - 1 && ls->me[j]; j++)
 				b[2 + j] = (uint8_t)ls->me[j];
-			send(ls, 0, b, (uint8_t)(2 + j));
+			// Old UDP hosts admit at most 17 bytes. For a full name,
+			// alternate retries with and without the terminator.
+			if (j < LS_NAME - 1 || !ls->shortHello || ls->inLobby)
+				b[2 + j++] = 0;
+			if (send(ls, 0, b, (uint8_t)(2 + j)) && ls->link.kind == LINK_UDP && !ls->inLobby)
+				ls->shortHello ^= 1;
 		}
 		send_ping(ls, 0);
 		// Nothing from the host for a while: in the lobby and while the
@@ -1428,7 +1454,7 @@ void ls_poll(Lockstep *ls, uint32_t now)
 
 			// What we have so far, when it has moved on half a window or
 			// now and then while waiting.
-			if (have >= ls->mapAsked + LS_MAP_WIN / 2 * LS_CHUNK ||
+			if (have >= (uint32_t)ls->mapAsked + LS_MAP_WIN / 2 * LS_CHUNK ||
 			    (ls->fetch == LS_MAP_GETTING && now - ls->mapAskAt >= MAPGET_MS) ||
 			    (ls->mapNack && now - ls->mapAskAt >= MAPGET_MS / 4) ||
 			    (ls->fetch == LS_MAP_GOT && have != ls->mapAsked)) {
